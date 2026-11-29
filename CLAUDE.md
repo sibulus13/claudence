@@ -65,6 +65,9 @@ broken are enforced in code (`~/.claude/hooks/guard.py`), not here. Each rule's 
   adversarial review -> recorded human approval -> deterministic deploy gate. Run it with `/dark-factory`.
   Promote an app to `live` when it gains real users.
 - A milestone is done only when its gate is green.
+- A change the owner will see or touch (a message, a page layout, a button, a schedule) is done only after a pilot: one
+  real run on real data sent to the owner, who approves it or corrects it. Until then it ships switched off (owner 2026-11-28).
+- Design starts by reading `$FLEET_DOCS/TASTE.md`; the work item's Assumptions name the Taste rows it applied (owner 2026-11-28).
 
 ## 5. Build defaults
 - File-type rules auto-load from `~/.claude/rules/`; task playbooks (`~/.claude/playbooks/README.md`) are read
