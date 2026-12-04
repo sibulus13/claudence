@@ -111,22 +111,9 @@ def fleet_docs(tmp_path: Path) -> Path:
     return docs
 
 
-def test_fleet_session_startup_shows_the_banner_to_the_owner(tmp_path: Path):
-    """session-handoff-brief/AC-1: the banner carries last session, checks, next pick-up and owner items."""
-    banner, _ = sc.handoff(str(tmp_path), "startup", fleet_docs(tmp_path))
-    assert "Last session, 2026-11-07 (Sat)" in banner
-    assert "- TeleFi: Public repo became the only home" in banner
-    assert "- Foreman: All 11 repos pinned to PR-only" in banner
-    assert "Incidents: 2" in banner
-    assert "Check first: 2 now; next Sun Nov 8, 07:30" in banner
-    assert "Pick up: Cortex PR #12" in banner
-    assert "Needs you: TeleFi 0.4.0 on PyPI; Meter's public history" in banner
-    assert "Older day" not in banner
-
-
 def test_the_agent_gets_the_hand_off_and_last_day_without_the_diagram(tmp_path: Path):
     """session-handoff-brief/AC-2: the agent needs no Read of either doc."""
-    _, context = sc.handoff(str(tmp_path), "startup", fleet_docs(tmp_path))
+    context = sc.handoff(str(tmp_path), "startup", fleet_docs(tmp_path))
     assert "| Now | Foreman's first run | It opens a PR | Read the logs |" in context
     assert "A real result nearly went public" in context
     assert "mermaid" not in context
@@ -137,37 +124,24 @@ def test_a_long_hand_off_is_cut_and_says_where_the_rest_is(tmp_path: Path):
     """session-handoff-brief/AC-2: context stays under the cap, and the cut is named."""
     docs = fleet_docs(tmp_path)
     (docs / "NEXT_SESSION.md").write_text(NEXT + "x" * sc.MAX_CONTEXT_CHARS, encoding="utf-8")
-    _, context = sc.handoff(str(tmp_path), "startup", docs)
+    context = sc.handoff(str(tmp_path), "startup", docs)
     assert len(context) <= sc.MAX_CONTEXT_CHARS
     assert "cut at" in context and "NEXT_SESSION.md" in context
-
-
-def test_many_changes_collapse_to_a_count(tmp_path: Path):
-    docs = fleet_docs(tmp_path)
-    rows = "".join(f"| P{i} | Change {i} | w | r | k |\n" for i in range(sc.MAX_BANNER_CHANGES + 3))
-    (docs / "LEDGER.md").write_text(f"## Days\n\n### 2026-11-07 (Sat)\n| project | change | why | ref | kind |\n|---|---|---|---|---|\n{rows}",
-                                    encoding="utf-8")
-    banner, _ = sc.handoff(str(tmp_path), "startup", docs)
-    assert f"- P{sc.MAX_BANNER_CHANGES - 1}: Change" in banner
-    assert f"- P{sc.MAX_BANNER_CHANGES}: Change" not in banner
-    assert "+3 more" in banner
 
 
 def test_a_missing_hand_off_is_named_not_silent(tmp_path: Path):
     """session-handoff-brief/AC-3."""
     docs = tmp_path / "docs"
     docs.mkdir()
-    banner, context = sc.handoff(str(tmp_path), "startup", docs)
-    assert "NEXT_SESSION.md missing" in banner
-    assert "NEXT_SESSION.md missing" in context
+    assert "NEXT_SESSION.md missing" in sc.handoff(str(tmp_path), "startup", docs)
 
 
 def test_a_ledger_without_days_still_gives_the_hand_off(tmp_path: Path):
     docs = fleet_docs(tmp_path)
     (docs / "LEDGER.md").write_text("# Fleet ledger\n", encoding="utf-8")
-    banner, _ = sc.handoff(str(tmp_path), "startup", docs)
-    assert "Last session" not in banner
-    assert "Pick up: Cortex PR #12" in banner
+    context = sc.handoff(str(tmp_path), "startup", docs)
+    assert "# Ledger," not in context
+    assert "**Cortex PR #12**" in context
 
 
 def test_only_a_fresh_conversation_gets_the_brief(tmp_path: Path):
@@ -203,13 +177,13 @@ def test_a_folder_outside_the_fleet_gets_no_brief(tmp_path: Path):
 
 
 def test_hook_output_is_the_session_start_contract(tmp_path: Path, monkeypatch, capsys):
-    """session-handoff-brief/AC-5: top-level systemMessage for the owner, additionalContext for the agent."""
+    """session-handoff-brief/AC-5: additionalContext for the agent, nothing on the owner's screen."""
     docs = fleet_docs(tmp_path)
     monkeypatch.setenv("FLEET_DOCS", str(docs))
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"cwd": str(tmp_path), "source": "startup"})))
     assert sc.main() == 0
     out = json.loads(capsys.readouterr().out)
-    assert "Pick up: Cortex PR #12" in out["systemMessage"]
+    assert "systemMessage" not in out
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     assert "Fleet session (not inside a repo)" in out["hookSpecificOutput"]["additionalContext"]
     assert "| Now | Hub on 0.4.0 |" in out["hookSpecificOutput"]["additionalContext"]
@@ -231,7 +205,7 @@ def test_session_roadmap_AC_1_the_top_of_the_roadmap_opens_the_context_even_when
     docs = fleet_docs(tmp_path)
     (docs / "LEDGER.md").write_text(ROADMAP + LEDGER, encoding="utf-8")
     (docs / "NEXT_SESSION.md").write_text(NEXT + "x" * sc.MAX_CONTEXT_CHARS, encoding="utf-8")
-    _, context = sc.handoff(str(tmp_path), "startup", docs)
+    context = sc.handoff(str(tmp_path), "startup", docs)
     head = context[:2000]
     assert all(f"#{i} Roadmap item {i}" in head for i in range(6))
     assert "Roadmap item 6" not in context
@@ -240,6 +214,6 @@ def test_session_roadmap_AC_1_the_top_of_the_roadmap_opens_the_context_even_when
 
 def test_session_roadmap_AC_2_no_ranked_queue_leaves_the_context_as_before(tmp_path: Path):
     """session-roadmap/AC-2"""
-    _, context = sc.handoff(str(tmp_path), "startup", fleet_docs(tmp_path))
+    context = sc.handoff(str(tmp_path), "startup", fleet_docs(tmp_path))
     assert "Roadmap" not in context
     assert context.startswith(NEXT[:40].split("```")[0][:20])
