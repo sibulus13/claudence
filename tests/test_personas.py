@@ -59,3 +59,13 @@ def test_the_shared_rules_name_the_denial_rule_and_verbatim_quotes() -> None:
     assert re.search(r"denies.{0,120}stop", shared, re.I | re.S)
     assert re.search(r"verbatim", shared, re.I)
     assert re.search(r"D63", shared)
+
+
+def test_persona_rename_workflows_AC1_every_workflow_agent_type_names_a_persona_file() -> None:
+    """persona-rename-workflows/AC-1 (D80): a workflow that dispatches an agent type with no agents/<name>.md fails at run time."""
+    workflows = AGENTS.parent / "workflows"
+    used = {(p.name, name) for p in workflows.glob("*.js")
+            for name in re.findall(r"agentType:\s*'([\w-]+)'", p.read_text(encoding="utf-8"))}
+    assert used, "no agentType found: the pattern no longer matches the workflows"
+    missing = sorted((f, n) for f, n in used if not (AGENTS / f"{n}.md").exists())
+    assert missing == []

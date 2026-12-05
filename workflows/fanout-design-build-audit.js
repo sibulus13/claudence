@@ -7,7 +7,7 @@ export const meta = {
   phases: [
     { title: 'Design', detail: 'one Designer agent per component confirms/produces an explicit interface contract before any code is written' },
     { title: 'Design Review', detail: 'independent adversarial check of the design itself, catches architecture mismatches before they get built' },
-    { title: 'Build', detail: 'Implementer agents build against the REVIEWED design, real unit tests alongside' },
+    { title: 'Build', detail: 'Bob (implementer) agents build against the REVIEWED design, real unit tests alongside' },
     { title: 'Build Review + Audit + Fix (looped)', detail: 'validate+verify against spec AND a separate adversarial break-it pass, fix findings, repeat until converged or the iteration cap is hit' },
   ],
 }
@@ -121,7 +121,7 @@ Write real, working, unit-tested code — not stubs. Tests alongside implementat
 Durable build evidence (dark-factory phase 4 requirement, D15 in ~/.claude/docs/DECISIONS.md): once green, run your own real code against one real/representative input and write the actual output — not a description of it — to ${repo}/docs/build-records/${c.key}.md, with today's date. This is what a later regression points at to see the last-known-good output, not just a passing test name.
 
 Report: what you built (file:line summary), the final pytest line, and confirm the build-record file was written.
-`, { label: `build:${c.key}`, phase: 'Build', effort: 'high', agentType: 'implementer' })
+`, { label: `build:${c.key}`, phase: 'Build', effort: 'high', agentType: 'bob' })
     .then(result => ({ key: c.key, result }))
 ))
 
@@ -191,7 +191,7 @@ Blocker findings to fix, from an independent Reviewer and a separate Adversarial
 ${failedFindings.map((f, idx) => `${idx + 1}. ${f}`).join('\n')}
 
 Apply exactly these fixes. Add/update tests proving each fix. Test command: cd ${repo} && ${pyInterpreter} -m pytest ${c.test} -v — get it green. If the fix changed real behavior, refresh ${repo}/docs/build-records/${c.key}.md with the new real output (D15). Report what changed and the final pytest line.
-`, { label: `fix:${c.key}:iter${iteration}`, phase: 'Build Review + Audit + Fix (looped)', effort: 'high', agentType: 'implementer' })
+`, { label: `fix:${c.key}:iter${iteration}`, phase: 'Build Review + Audit + Fix (looped)', effort: 'high', agentType: 'bob' })
   }))
 
   outstanding = stillBroken

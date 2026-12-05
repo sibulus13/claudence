@@ -1,7 +1,7 @@
 ---
 id: persona-rename-workflows
 type: bugfix
-status: spec-locked
+status: building
 touches: [harness]
 layers:
   architecture: none

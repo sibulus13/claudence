@@ -3,9 +3,9 @@ export const meta = {
   description: 'One atomic Design -> Review -> Implement -> Review cycle for one work item at one scope, size-scaled fix budget (1-3), every step traced under a cycle UUID',
   whenToUse: 'The single unit every dark-factory build is composed of: call once per spec, contract, component (in parallel, one worktree each) and integration. See ~/.claude/skills/dark-factory/CYCLE.md',
   phases: [
-    { title: 'Design', detail: 'designer writes or revises the design deltas (or spec / contract / integration plan)' },
+    { title: 'Design', detail: 'Edna (designer) writes or revises the design deltas (or spec / contract / integration plan)' },
     { title: 'Design review', detail: 'independent reviewer, adversarial, classifies findings' },
-    { title: 'Implement', detail: 'implementer builds within owns globs against the contract' },
+    { title: 'Implement', detail: 'Bob (implementer) builds within owns globs against the contract' },
     { title: 'Review', detail: 'independent reviewer runs the test command, classifies findings, decides the verdict' },
     { title: 'Record', detail: 'writes the cycle trace under docs/work/<id>/cycles/<cycleId>/' },
   ],
@@ -126,7 +126,7 @@ Write the GATE PLAN into ${WORK_DIR}/README.md under "## Gate plan" and return i
 - deterministic: exact assertion, blocking. Use it for logic, schemas and contracts, data transforms and state machines.
 - qualitative: rubric or evidence, advisory unless the owner's review gates it. Use it for UX/visual output, generated text or media, and "does it feel right".
 UI work usually needs both, a deterministic behavior test plus before/after or demo evidence. Pure logic is deterministic only. Every caveat or finding already known for this item MUST appear as a risk with its own pinning check.`,
-    { label: `design:${a.workItem}#${iteration}`, phase: 'Design', schema: DESIGN_OUT, agentType: 'designer' },
+    { label: `design:${a.workItem}#${iteration}`, phase: 'Design', schema: DESIGN_OUT, agentType: 'edna' },
   )
   const safe = out || { summary: 'designer returned nothing', filesWritten: [], size: 'M', assumptions: [], gatePlan: [] }
   const stray = (safe.filesWritten || []).filter((f) => !inScope(f))
@@ -175,7 +175,7 @@ Test-first is mandatory. For each acceptance criterion in ${a.repo}/${SPEC_FILE}
 Set the work item status to building once the red tests exist (the gate accepts source commits only at building or shipped). Run ${SPEC_CHECK} until it exits 0.
 Commit with the trailer "Spec: ${SPEC_FILE}". The spec-gate git hook refuses a source commit on the default branch without it.
 Run: cd ${a.repo} && ${a.testCommand}. Get it green, then report the REAL final line.`,
-    { label: `implement:${a.workItem}#${iteration}`, phase: 'Implement', schema: IMPL_OUT, agentType: 'implementer' },
+    { label: `implement:${a.workItem}#${iteration}`, phase: 'Implement', schema: IMPL_OUT, agentType: 'bob' },
   )
   record('implement', iteration, out || { summary: 'implementer returned nothing', filesChanged: [], testResult: 'none', fixedFindingIds: [] })
   return out
