@@ -36,13 +36,13 @@ flowchart TD
 
 | Source (URL) | Date checked | What it shows | Decision |
 |---|---|---|---|
-| none found | 2026-12-05 | a local rename; no outside source applies | n/a |
+| n/a: a local rename with no outside source | - | nothing to consult | - |
 
 ## Operating envelope
 
 | Assumption | How it is observed (not hoped) | If violated |
 |---|---|---|
-| A workflow names its agent as a single-quoted `agentType: '<name>'` | the test asserts it finds at least one such name, so a change of style fails the test instead of passing empty | refuse: the test fails and names the cause |
+| A workflow names its agent as a single-quoted `agentType: '<name>'` | AC-1 asserts it finds at least one such name, so a change of style fails the test instead of passing empty | refuse: the test fails and names the cause |
 
 ## Root cause
 
@@ -57,7 +57,7 @@ The owner renamed two personas on 2026-12-05 (D80). The agent files and the docs
 
 | AC | Traces | Given / when | Pass when | Fail when | Test |
 |---|---|---|---|---|---|
-| AC-1 | - | every `agentType: '<name>'` in `workflows/*.js` | each name has an `agents/<name>.md`, and at least one name is found | a name has no agent file, or none is found | tests/test_personas.py `test_persona_rename_workflows_AC1_every_workflow_agent_type_names_a_persona_file` |
+| AC-1 | - | every `agentType: '<name>'` in `workflows/*.js` | each name has an `agents/<name>.md`, and at least one name is found | a name has no agent file, or none is found | tests/test_personas.py |
 
 ## Gate plan
 

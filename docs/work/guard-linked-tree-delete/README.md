@@ -39,15 +39,15 @@ flowchart TD
 
 | Source (URL) | Date checked | What it shows | Decision |
 |---|---|---|---|
-| none found | 2026-12-05 | no outside source was needed: the behaviour was reproduced locally | n/a |
+| n/a: the fault was reproduced locally from the incident command | - | no outside source was needed | - |
 
 ## Operating envelope
 
 | Assumption | How it is observed (not hoped) | If violated |
 |---|---|---|
-| The PreToolUse hook runs for subagent tool calls as well as the main session | a subagent's own edit of `hooks/guard.py` was denied by the hook on 2026-12-05, and earlier transcripts show it firing in subagents | refuse: a rule that cannot reach subagents needs another layer; report it |
-| A dangerous link lives in `<tree>/node_modules`, an `@scope` under it, or `<tree>/*/node_modules` | the two incidents (2026-10-28, 2026-12-05) were both npm `file:` junctions at `node_modules/<name>` | flag: a junction elsewhere in a tree is not caught; listed under Known limits |
-| The scan finishes well inside the hook's timeout | real run on live folders took 0.05 to 0.17 s per decision; the scan has a 2 s budget and entry caps | flag: on expiry the command is allowed and a note is logged |
+| The PreToolUse hook runs for subagent tool calls as well as the main session | hooks/guard.py:1 denied a subagent's own edit of the guard on 2026-12-05, and earlier transcripts show it firing in subagents | refuse: a rule that cannot reach subagents needs another layer; report it |
+| A dangerous link lives in `<tree>/node_modules`, an `@scope` under it, or `<tree>/*/node_modules` | AC-1 replays the 2026-12-05 command; both incidents (2026-10-28, 2026-12-05) were npm `file:` junctions at `node_modules/<name>` | flag: a junction elsewhere in a tree is not caught; listed under Known limits |
+| The scan finishes well inside the hook's timeout | AC-3 covers the path the scan cannot read; a real run on live folders took 0.05 to 0.17 s per decision against a 2 s budget and entry caps (`python -m pytest tests/test_guard.py -q` runs in about 12 s for 139 cases) | flag: on expiry the command is allowed and a note is logged |
 
 ## Root cause
 
@@ -67,9 +67,9 @@ The 2026-10-28 rule parsed the delete target as literal text and resolved it aga
 
 | AC | Traces | Given / when | Pass when | Fail when | Test |
 |---|---|---|---|---|---|
-| AC-1 | - | the 2026-12-05 command (a `cd`, then a `for` loop running `git worktree remove ../wt-pr$n` with a `--force` fallback) on worktrees whose node_modules holds a junction to an outside folder | denied | allowed | tests/test_guard.py `test_the_incident_command_is_denied` |
-| AC-2 | - | each delete form and path form listed under Expected, on a tree holding an outside link (top level, under an `@scope`, one level down); then the same forms on a tree with no links, with links pointing inside the tree, on the link itself, and inside a quoted commit message | every first-group case is denied and its message names the link and the `rmdir` without `/s` command; every second-group case is allowed | a first-group case is allowed, a message lacks the link or the safe command, or a second-group case is denied | tests/test_guard.py (the linked-delete deny, message and allow tests) |
-| AC-3 | - | `rm -rf $UNKNOWN_DIR/build`, a target the guard cannot resolve | allowed, with a note written to the guard log | denied, or allowed with no note | tests/test_guard.py (the fail-open test) |
+| AC-1 | - | the 2026-12-05 command (a `cd`, then a `for` loop running `git worktree remove ../wt-pr$n` with a `--force` fallback) on worktrees whose node_modules holds a junction to an outside folder | denied | allowed | tests/test_guard.py |
+| AC-2 | - | each delete form and path form listed under Expected, on a tree holding an outside link (top level, under an `@scope`, one level down); then the same forms on a tree with no links, with links pointing inside the tree, on the link itself, and inside a quoted commit message | every first-group case is denied and its message names the link and the `rmdir` without `/s` command; every second-group case is allowed | a first-group case is allowed, a message lacks the link or the safe command, or a second-group case is denied | tests/test_guard.py |
+| AC-3 | - | `rm -rf $UNKNOWN_DIR/build`, a target the guard cannot resolve | allowed, with a note written to the guard log | denied, or allowed with no note | tests/test_guard.py |
 
 ## Gate plan
 
