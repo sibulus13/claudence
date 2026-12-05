@@ -102,7 +102,7 @@ broken are enforced in code (`~/.claude/hooks/guard.py`), not here. Each rule's 
   Research and spikes are exempt until their code is committed.
 
 ## 6. Dispatch
-- Skill > `/orchestrate` role flow > named agents (researcher, designer, implementer, reviewer) > general-purpose.
+- Skill > `/orchestrate` role flow > named agents (researcher, `edna` the designer, `bob` the implementer, reviewer) > general-purpose.
   `cycle.js` is suspended, so run its stages by hand. Details: `~/.claude/playbooks/agent-dispatch.md`.
 - Hand off only approved, well-specified work, and every hand-off has an independent reviewer; ambiguous work told to
   start stays in the main session.

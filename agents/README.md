@@ -3,27 +3,27 @@
 ```mermaid
 flowchart TD
   P["parent session: briefs, commits records, merges, asks the owner"] --> R["researcher: facts"]
-  P --> D["designer: the spec"]
-  P --> I["implementer: the build"]
+  P --> D["Edna (designer): the spec"]
+  P --> I["Bob (implementer): the build"]
   P --> V["reviewer: the judgement (adversary, design, code, security, verify)"]
 ```
 
 This folder is the single source for the development harness's agent personas (owner 2026-11-03, D52). Each file
 holds one persona with one responsibility; its frontmatter sets the model, the default effort and the tools. Every
-persona defaults to opus at medium effort (owner 2026-11-04, D64), except the implementer on sonnet (owner 2026-11-08, from the model test in `D:/repo/Lib/weaver/docs/specs/harness-ab-test.md`); the parent may raise or lower the effort per
+persona defaults to opus at medium effort (owner 2026-11-04, D64); Bob (implementer) ran on sonnet from 2026-11-08 (the model test in `D:/repo/Lib/weaver/docs/specs/harness-ab-test.md`) and is back on opus (owner 2026-12-04). The `implementer` agent was renamed `bob` and the `designer` agent `edna` on 2026-12-05 (D80); the roles did not change. The parent may raise or lower the effort per
 dispatch. Fleet code that needs a dev persona (Weaver, the factory service) reads these files.
 `tests/test_personas.py` checks that this table, the files and the shared rules agree.
 
 Four personas, one per lifecycle stage (owner 2026-11-04, D65). Only two separations are load-bearing: author vs
 judge (a fresh context, which a separate dispatch gives) and write vs read-only (enforced only by a file's tools).
 Everything else is a mode the brief names: the former adversary and security personas are reviewer modes, the
-former architect is the designer's decision mode.
+former architect is Edna's decision mode.
 
 | Persona | One responsibility | Modes | Writes | Model | Effort |
 |---|---|---|---|---|---|
 | researcher | establish facts: answer one question with cited evidence | code, docs, web | its notes file, if the brief names one | opus | medium |
-| designer | write the artifact a build or a decision rests on | spec (default), decision (ADR) | the work item's files, or the ADR | opus | medium |
-| implementer | make a locked spec true in code, test first | build, fix round | code, tests, Build amendments, commits on its branch | sonnet | medium |
+| edna | the designer: write the artifact a build or a decision rests on | spec (default), decision (ADR) | the work item's files, or the ADR | opus | medium |
+| bob | the implementer: make a locked spec true in code, test first | build, fix round | code, tests, Build amendments, commits on its branch | opus | medium |
 | reviewer | judge, with a fresh context and by running it, whether the work meets its intent | adversary, design, code, security, verify | nothing (report) | opus | medium |
 
 ## Shared rules (every persona reads these first)
@@ -60,13 +60,13 @@ former architect is the designer's decision mode.
 
 ## The loop these personas serve (fleet D60, D61)
 
-- **T1**: the designer reads specs, code and current practice itself (no separate probe), drafts, the checker
-  passes, the parent locks; the implementer builds; one code review; a verify only after a `fix-first`.
+- **T1**: Edna reads specs, code and current practice itself (no separate probe), drafts, the checker
+  passes, the parent locks; Bob builds; one code review; a verify only after a `fix-first`.
 - **T2**: a probe (researcher) and a reviewer in adversary mode before one draft; one design check (reviewer in
   design mode, plus a parallel reviewer in security mode when flagged `security` or with 2+ flags) only for flagged
   items or public/revenue repos; one fix round of breaking findings, no verify; build; code review (plus security
   mode when flagged); one fix round; verify.
-- **A second fix-first or an `approach` finding** goes to the designer in decision mode for an ADR.
+- **A second fix-first or an `approach` finding** goes to Edna in decision mode for an ADR.
 
 ## Effort and sub-delegation
 

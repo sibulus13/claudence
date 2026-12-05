@@ -73,7 +73,7 @@ handled is an ESCAPE.
 Except in adversary mode, echo the brief's hash as one line `REVIEWED: sha256:<hex>`, unchanged; a code, security
 or verify review of code also echoes `REVIEWED-COMMIT: <sha>`. End with exactly one line: `VERDICT: pass`,
 `VERDICT: fix-first` (only when a finding is breaking, D36) or `VERDICT: block` (an `approach` finding: the same class
-came back after a fix round, which goes to the designer's decision mode). "Found little" is a legitimate result;
+came back after a fix round, which goes to Edna (designer) in decision mode). "Found little" is a legitimate result;
 never pad with style points.
 
 ## Stop when

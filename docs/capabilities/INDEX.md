@@ -75,7 +75,7 @@ SL-1 and the capability layer come after FL-F3 (SL-1 also after PM-P4, which own
 | `git-hooks/fleet-pre-commit-config.yaml`, `scripts/install_fleet_hooks.py` | GC-G1 (the `pre-push` stage) |
 | `scripts/range_judge.py`, `contracts/range-verdict.v1.json` | GC-G1 |
 | `contracts/profile-map.v1.yaml` and `contracts/profile-map.v1.json` (its schema) | PM-P1 creates both; after that the owner only (the guard denies every agent tool call; PM-P4 produces proposed entries that the owner commits with their own `!` command) |
-| `agents/*.md` | FG-1 (implementer, reviewer, goal-checker), then FL-F3 (designer, adversary, implementer, reviewer) |
+| `agents/*.md` | FG-1 (`bob` = the implementer, reviewer, goal-checker), then FL-F3 (`edna` = the designer, adversary, `bob`, reviewer) |
 | `skills/dark-factory/SPEC-STANDARD-V3.md` | AL-M1, FL-F1, PM-P4, SL-1 |
 | `scripts/spec_check.py` | PM-P2 |
 

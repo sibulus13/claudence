@@ -16,9 +16,9 @@ pointed you here, this version is what actually backs that description now.
 
 ## Real building blocks this skill dispatches — nothing here is prose-only
 
-- **Personas**: `~/.claude/agents/{researcher,designer,implementer,reviewer}.md` are real,
-  dispatchable subagent types — pass `subagent_type: "implementer"` / `"researcher"` / `"reviewer"` /
-  `"designer"` to the Agent tool, naming the mode in the brief, (or `agentType` to a `Workflow` script's `agent()`
+- **Personas**: `~/.claude/agents/{researcher,edna,bob,reviewer}.md` are real,
+  dispatchable subagent types (Edna is the designer, Bob the implementer) — pass `subagent_type: "bob"` / `"researcher"` / `"reviewer"` /
+  `"edna"` to the Agent tool, naming the mode in the brief, (or `agentType` to a `Workflow` script's `agent()`
   calls) and get the real persona file, not a prompt you hand-roll. Planner is covered by the
   built-in `Plan` agent; QA is covered by the `/qa` skill; Security is `subagent_type: "reviewer"` in security mode;
   Questioner/Marketing/Business are deferred (see the Agent Personas table in CLAUDE.md for each one's build trigger) — write their
@@ -49,9 +49,11 @@ pointed you here, this version is what actually backs that description now.
 
 ## The six flows
 
+The stage names below are roles: dispatch the Designer stage to Edna (`edna`) and the Implementer stage to Bob (`bob`).
+
 ### feature
 Researcher (gather existing patterns/conventions — "reuse before you build," per the
-`implementer` persona's own rule) → Designer (interface/schema, no implementation) → Implementer →
+`bob` persona's own rule) → Designer (interface/schema, no implementation) → Implementer →
 Reviewer → QA (`/qa` skill: per-AC-item MET/PARTIAL/FAILED verdict) → Security (deferred persona,
 Opus-tier prompt — **only** if the feature touches auth, money, external API exposure, or secret
 handling; skip otherwise, don't pad — and this is the trigger to finally promote it to a real file).
@@ -66,7 +68,7 @@ symptom; this is exactly the kind of thing a self-certifying fix misses). No Des
 unless the bug is in one of those surfaces.
 
 ### arch-decision
-The designer in decision mode (`~/.claude/agents/designer.md`, ADR format: context → options → decision → rationale → reversibility).
+Edna in decision mode (`~/.claude/agents/edna.md`, ADR format: context → options → decision → rationale → reversibility).
 For a genuinely contested decision with real trade-offs, use a judge-panel pattern instead of one
 agent's opinion: dispatch 2-3 independent agents each arguing a different option from first
 principles, then a final Architect-persona agent synthesizes given all arguments — cheap insurance

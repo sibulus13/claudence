@@ -5,15 +5,15 @@ Adopted 2026-09-26 at the owner's request: "minimize the workflow into one atomi
 ## Adopted 2026-11-02, these override the text below (owner decisions D23-D25; ADR `~/.claude/docs/adr/0001-review-records-gate-lock-and-ship.md`)
 
 **`cycle.js` is suspended until work item `stage-trace` updates it**: its Implement prompt still tells the
-implementer to set `building` and commit, which the implementer persona now forbids, and its reviewer prompt uses the
-retired severity words. Until then, run the stages by hand (designer, adversary, reviewer in design mode, implementer,
+implementer to set `building` and commit, which Bob (implementer, `agents/bob.md`) now forbids, and its reviewer prompt uses the
+retired severity words. Until then, run the stages by hand (Edna for the design, adversary, reviewer in design mode, Bob for the build,
 reviewer in code mode) as `playbooks/agent-dispatch.md` describes. Lines below marked *(retired 2026-11-02)* no
 longer apply.
 - **Adversary pass** between Design and DesignReview (the reviewer in adversary mode); the designer adds or rejects each row.
 - **Budget, every size** (D68 raises hand-run units to 2 fix rounds): one review, at most one fix round, then a **verify review** of only the fix diff. A second
-  `fix-first` goes to the designer in decision mode. The S/M/L 1/2/3 budget (inputs table, caller rule 6) is retired.
+  `fix-first` goes to Edna (designer) in decision mode. The S/M/L 1/2/3 budget (inputs table, caller rule 6) is retired.
 - **Verdicts** `pass` / `fix-first` / `block`; **ratings** R (real now) / F (future) / H (hardening); finding
-  **class** adds `approach` (routed to the designer in decision mode).
+  **class** adds `approach` (routed to Edna in decision mode).
 - **Review records**: every review leaves `docs/work/<id>/reviews/<date>-<kind>.md`; `steps.jsonl` keeps only a
   pointer (path and hash). Lock and ship need a fresh `pass` record.
 - **Ship** becomes a traced stage; the trace moves to `docs/work/<id>/trace.jsonl` for every work item.
@@ -54,9 +54,9 @@ stateDiagram-v2
 
 ## Personas per step (Fan-Out checklist items 1, 2 and 6)
 
-- **Design:** the `designer` agent.
+- **Design:** the `edna` agent (the designer).
 - **Design review and review:** the `reviewer` agent at high effort, a fresh context that never authored what it reviews.
-- **Implement:** the `implementer` agent, which edits only its `owns` globs.
+- **Implement:** the `bob` agent (the implementer), which edits only its `owns` globs.
 - **Record:** a low-effort writer.
 
 ## Trace (what makes it reviewable later)

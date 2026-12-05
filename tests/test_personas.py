@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 AGENTS = Path(__file__).resolve().parent.parent / "agents"
-CORE = ("implementer", "researcher", "designer", "reviewer")
+CORE = ("bob", "researcher", "edna", "reviewer")  # D80: bob is the implementer, edna the designer
 SHARED = "agents/README.md` § Shared rules"
 
 
@@ -25,16 +25,16 @@ def test_exactly_the_four_lifecycle_personas_exist() -> None:
 
 def test_the_folded_personas_live_on_as_modes() -> None:
     reviewer = (AGENTS / "reviewer.md").read_text(encoding="utf-8")
-    designer = (AGENTS / "designer.md").read_text(encoding="utf-8")
+    designer = (AGENTS / "edna.md").read_text(encoding="utf-8")
     for mode in ("adversary", "design", "code", "security", "verify"):
         assert re.search(rf"^- \*\*{mode}\*\*", reviewer, re.M), mode
     assert "decision mode" in designer and "Reversibility" in designer
 
 
-def test_implementer_builds_on_sonnet_and_the_rest_judge_on_opus_at_medium_effort() -> None:
+def test_every_persona_runs_on_opus_at_medium_effort() -> None:
     for name in personas():
         fm = frontmatter(name)
-        assert fm.get("model") == ("sonnet" if name == "implementer" else "opus"), name
+        assert fm.get("model") == "opus", name
         assert fm.get("effort") == "medium", name
 
 

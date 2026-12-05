@@ -1,5 +1,5 @@
 # Agent dispatch playbook (cue: Agent, Workflow, /orchestrate)
-- Order: named skill > role flow (`/orchestrate`) > `cycle` workflow (`~/.claude/workflows/cycle.js`) > named agent (researcher, designer, implementer, reviewer, each in the mode the brief names: `agents/README.md`) > general-purpose (say why).
+- Order: named skill > role flow (`/orchestrate`) > `cycle` workflow (`~/.claude/workflows/cycle.js`) > named agent (researcher, Edna (designer), Bob (implementer), reviewer; agent types `researcher`, `edna`, `bob`, `reviewer`; each in the mode the brief names: `agents/README.md`) > general-purpose (say why).
 - Name a persona instead of `general-purpose`: it starts about 38k tokens lighter (`D:/repo/docs/reports/2026-11-07-context-and-reply-minimisation.md`).
 - Hand off only when the workflow is approved and the spec is well laid out. Work that is ambiguous but told to start stays in the main session until it is clear. A reviewer still verifies either way (owner 2026-11-06).
 - A hand-off is a unit, not one agent: research and implementation each get an independent reviewer, and the unit ends in one named ending (`done`, `needs-guidance`, `needs-approval`, `blocked`, `exhausted`, `dropped`). Until `docs/work/workflow-units` is built, run it by hand: at most 2 fix rounds, then a verify review.
@@ -17,8 +17,8 @@
 - Separate repos need no worktree; same-repo parallel writers each get one.
 
 ## Models, effort and sub-delegation (owner 2026-11-03, D52)
-- Personas and their models live in one registry, `~/.claude/agents/README.md`. Researcher, designer and
-  reviewer run on opus (D64, D65), the implementer on opus (owner 2026-12-04; was sonnet, 2026-11-08); set `effort` on every dispatch, medium by
+- Personas and their models live in one registry, `~/.claude/agents/README.md`. Researcher, Edna and
+  reviewer run on opus (D64, D65), Bob on opus (owner 2026-12-04; was sonnet, 2026-11-08); set `effort` on every dispatch, medium by
   default, high for enforcement, security or contract T2 design reviews, decision mode and security mode on
   `revenue`, low for docs-only verifies.
 - Every persona may spawn subagents for research and context, up to its own model; read-only personas spawn only
@@ -55,7 +55,7 @@
   "<agent run>" --report <file> [--verifies <record>]`. The commit gate then enforces freshness at lock and ship.
 
 ## Lock before build; scope changes are new work items (owner, 2026-10-31)
-- Dispatch an implementer only against a work item at `spec-locked` or `building` (the implementer persona refuses
+- Dispatch Bob only against a work item at `spec-locked` or `building` (the `bob` persona refuses
   otherwise). Never build while its spec is still under review.
 - A new requirement that arrives mid-build becomes a NEW work item queued behind the current one. It is never an
   edit to the running build, because each edit invalidates work already done and resets review.
@@ -68,12 +68,12 @@
   (code review) or makes the build impossible or wrong-headed (design review); every other finding is recorded and
   goes to the backlog or a build-time spec amendment (D37). A breaking finding is a **stage miss**: classify its cause
   (context not loaded, spec quality, test strength, approach), fix that cause upstream (a probe, a checker rule or a
-  persona line, logged in `$FLEET_DOCS/RETRO-QUEUE.md`), then the stage gets one re-attempt; a second miss goes to the
-  designer in decision mode. The tracked metric is first-attempt pass rate per stage.
+  persona line, logged in `$FLEET_DOCS/RETRO-QUEUE.md`), then the stage gets one re-attempt; a second miss goes to
+  Edna in decision mode. The tracked metric is first-attempt pass rate per stage.
 - Review budget, every size (GLOSSARY.md: Review budget), counted **per work item per review kind** (the design
   review and the code review each have their own): one review, up to the unit's limit of fix rounds (default 2, D68), then one verify review of only
-  the fix diff. A `fix-first` from that verify review is the second one: a stop that goes to the designer in decision
-  mode (`agents/designer.md`), who decides between redesign at another layer and cutting scope. This replaces the
+  the fix diff. A `fix-first` from that verify review is the second one: a stop that goes to Edna in decision
+  mode (`agents/edna.md`), who decides between redesign at another layer and cutting scope. This replaces the
   size-scaled 1/2/3 budget in `CYCLE.md`.
 - Why: the spec-gate checker took 6+ review rounds on 2026-10-31. The spec grew during the build (v2 merge, work
   breakdown, context packs, off-the-shelf validators, exemption policy) inside one 46-rule work item.
@@ -84,7 +84,7 @@
   repeat adds evidence to the existing row.
 - Escape = a design-class finding in a category the item's `## Gap-ledger check` claimed. The goal is zero escapes:
   review finds only implementation slips, never design gaps.
-- A category with 2+ escapes changes the designer persona or the standard (a checklist row or a checker rule), via
+- A category with 2+ escapes changes the designer persona (`agents/edna.md`) or the standard (a checklist row or a checker rule), via
   `/retrospect`.
 
 ## Design briefs carry the survey verbatim (owner, 2026-10-31)

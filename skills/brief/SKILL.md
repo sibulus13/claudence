@@ -20,6 +20,8 @@ First look up the task's terms in the context index (`python C:/Users/Michael/.c
 
 ## Role → context package mapping
 
+`role=` takes a role name, not an agent type. The implementer brief is for Bob (implementer, agent type `bob`); the designer brief is for Edna (designer, agent type `edna`).
+
 ### implementer
 Assemble:
 1. Project name + tech stack (from context.md Overview)
