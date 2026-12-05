@@ -13,6 +13,9 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime
+from itertools import islice
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -77,21 +80,6 @@ def has_pnpm_lock(cwd: str) -> bool:
     return any((d / "pnpm-lock.yaml").exists() for d in [p, *p.parents])
 
 
-# Incident 2026-10-28: `git worktree remove` followed the npm `file:` junction node_modules/meter into
-# D:/repo/Lib/meter and deleted that repo, .git included.
-WORKTREE_REMOVE = re.compile(r"\bgit\b[^|;&]*\bworktree\s+remove\s+(?:-\S+\s+)*(\"[^\"]+\"|'[^']+'|\S+)")
-
-
-def worktree_links(path: str, cwd: str) -> list[str]:
-    """Symlinks/junctions under <worktree>/node_modules (top level and @scope): git on Windows recurses through them."""
-    root = Path(path.strip("\"'"))
-    nm = (root if root.is_absolute() else Path(cwd) / root) / "node_modules"
-    if not nm.is_dir():
-        return []
-    entries = [*nm.iterdir(), *(q for d in nm.glob("@*") if d.is_dir() for q in d.iterdir())]
-    return [str(p) for p in entries if p.is_symlink() or p.is_junction()]
-
-
 def bad_repo_target(path: Path) -> bool:
     try:
         rel = path.resolve().relative_to(REPO_ROOT.resolve())
@@ -112,6 +100,10 @@ GIT_GLOBAL_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--co
 # Words that put the next word in command position (shell keywords and pass-through launchers).
 LEADING_WORDS = {"then", "do", "else", "elif", "if", "while", "until", "{", "}", "!", "time", "env", "exec", "nohup",
                  "sudo", "command"}
+# Launchers that take their own options and one value before the command they run (coreutils manuals, 2026-12-05).
+LAUNCHERS = {"timeout": {"-k", "--kill-after", "-s", "--signal"}, "nice": {"-n", "--adjustment"},
+             "stdbuf": {"-i", "-o", "-e"}, "ionice": {"-c", "-n", "-p"}}
+LAUNCHER_POSITIONAL = {"timeout": 1}   # timeout takes a duration before the command
 PS_HERE_STRING = re.compile(r"@(['\"])\r?\n.*?\r?\n\1@", re.S)
 OPEN, CLOSE = "\0open", "\0close"   # subshell / block boundaries: a cd inside does not leak out
 INIT_VALUE = {"-b", "--initial-branch", "--template", "--separate-git-dir", "--object-format", "--ref-format"}
@@ -250,23 +242,60 @@ def clone_dir(url: str) -> str:
     return re.sub(r"\.git$", "", tail)
 
 
-def init_targets(cmd: str, cwd: str, shell: str = "bash", depth: int = 0) -> list[Path]:
-    """Every directory a git init or clone in `cmd` would create a repo in, in order. Raises Unresolvable when that
-    cannot be told; the guard denies then. Known limits: docs/work/fix-guard-init-branch/README.md § Known limits."""
-    text = PS_HERE_STRING.sub("''", HEREDOC.sub("<<HEREDOC", cmd))   # here-doc and here-string bodies are data
-    try:
-        tokens = shell_tokens(text, shell)
-    except ValueError as e:
-        if GIT_INIT_OR_CLONE.search(text):
-            raise Unresolvable(str(e)) from e
-        return []
-    here: Path | None = Path(cwd)
-    stack: list[Path | None] = []    # directories saved by `(`, `{`-blocks are not scopes; pushd saves too
-    found: list[Path] = []
+# --- Recursive deletes that would follow links (docs/work/guard-linked-tree-delete) ---------------------------------
+# Incidents 2026-10-28 and 2026-12-05: deleting a worktree followed the npm `file:` junction node_modules/meter into
+# D:/repo/Lib/meter and emptied that repo, .git included. On 2026-12-05 the command was
+# `cd <repo> && for n in ...; do git worktree remove ../wt-pr$n || git worktree remove --force ../wt-pr$n; done`:
+# the old rule read `../wt-pr$n` literally, from the event's cwd, found nothing and allowed it.
+# Measured 2026-12-05 on scratch junctions (git 2.39.0, PowerShell 5.1): `git worktree remove` emptied the junction's
+# target; Git Bash `rm -rf`, `cmd /c rd /s /q` and `Remove-Item -Recurse` removed only the junction. So git is denied,
+# also when its target cannot be told (as git init is); the other forms are allowed with a note in the guard log.
+LINK_SCAN_SECONDS = 2.0      # whole scan budget per command, inside the hook's 15 s timeout
+MAX_CHILDREN = 500           # <tree>/* entries looked at for a nested node_modules
+MAX_NM_ENTRIES = 5000        # entries read from one node_modules or @scope
+MAX_MATCHES = 50             # paths one variable or wildcard target may expand to
+DELETE_HINT = re.compile(r"\b(rm|remove-item|rmdir|rd|del|erase|ri|worktree)\b", re.I)
+GIT_REMOVE = "git worktree remove"
+GIT_REMOVE_TEXT = re.compile(r"\bworktree\s+remove\b")
+PIPED = "\0piped"            # a delete target that arrives through a pipe or xargs: never known statically
+PS_DELETE = {"remove-item", "rm", "del", "erase", "rd", "rmdir", "ri"}
+PS_TARGET_OPTS = {"-path", "-literalpath", "-lp", "-pspath"}
+PS_VALUE_OPTS = {"-filter", "-include", "-exclude", "-credential", "-stream"}
+XARGS_VALUE = {"-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a"}
+CMD_SWITCH = re.compile(r"/{1,2}[A-Za-z]")
+VARIABLE = re.compile(r"\$\{(\w+)\}|\$(\w+)|\$\([^)]*\)|\$env:\w+|%\w+%", re.I)
+WILDCARD = re.compile(r"[*?\[]")
+
+
+def bind(assigned: dict[str, list[str]], name: str, values: list[str]) -> None:
+    """Record what a variable holds; a value that is itself computed makes the variable unknown."""
+    if any("$" in v or "`" in v for v in values):
+        assigned.pop(name, None)
+    else:
+        assigned[name] = values
+
+
+def command_segments(cmd: str, cwd: str, shell: str = "bash", depth: int = 0):
+    """Yield (words, directory, shell, assigned) for each simple command in `cmd`, following cd/pushd/popd, subshells,
+    PowerShell script blocks, xargs and one level of bash -c / pwsh -Command / cmd /c. directory is None when unknown;
+    assigned maps each variable known so far (NAME=value, export, `for NAME in <words>`) to its values.
+    Raises ValueError on an unbalanced quote."""
+    tokens = shell_tokens(PS_HERE_STRING.sub("''", HEREDOC.sub("<<HEREDOC", cmd)), shell)
+    here: Path | None = Path(cwd) if cwd else None
+    stack: list[Path | None] = []
+    assigned: dict[str, list[str]] = {}
+    loops: list[tuple[str, list[str] | None]] = []     # per open for loop: its variable and its value after done
     segments: list[list[str]] = [[]]
     for t in tokens:
         if t in (SEP, OPEN, CLOSE):
             segments.append([t] if t != SEP else [])
+        elif shell == "powershell" and (t.startswith("{") or t.endswith("}")) and not t.startswith(("${", "@{")):
+            if t.startswith("{"):                       # a script block (ForEach-Object { ... }) runs its own commands
+                segments.append([])
+            if body := t.strip("{}"):
+                segments[-1].append(body)
+            if t.endswith("}"):
+                segments.append([])
         else:
             segments[-1].append(t)
     for seg in segments:
@@ -276,13 +305,59 @@ def init_targets(cmd: str, cwd: str, shell: str = "bash", depth: int = 0) -> lis
         elif seg and seg[0] == CLOSE:
             here = stack.pop() if stack else here
             seg = seg[1:]
-        seg = [a for i, a in enumerate(seg) if not re.match(r"^\d?[<>]", a)          # redirections and their file
+        seg = [a for i, a in enumerate(seg) if not re.match(r"^\d?[<>]", a)
                and not (i > 0 and re.fullmatch(r"\d?[<>]+&?", seg[i - 1]))]
         while seg and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[0]) or seg[0].lower() in LEADING_WORDS):
+            if "=" in seg[0] and seg[0].lower() not in LEADING_WORDS:
+                name, value = seg[0].split("=", 1)
+                bind(assigned, name, [value])
             seg = seg[1:]
         if not seg:
             continue
         word = re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe")
+        while word in LAUNCHERS:                       # timeout 60 git ...: git is the command
+            i, positional = 1, LAUNCHER_POSITIONAL.get(word, 0)
+            while i < len(seg) and seg[i].startswith("-"):
+                i += 2 if seg[i] in LAUNCHERS[word] else 1
+            seg = seg[i + positional:]
+            while seg and seg[0].lower() in LEADING_WORDS:
+                seg = seg[1:]
+            word = re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe") if seg else ""
+        if not seg:
+            continue
+        if word == "for" and len(seg) > 1:
+            words = seg[3:] if seg[2:3] == ["in"] else ["$@"]
+            loops.append((seg[1], words[-1:] or assigned.get(seg[1])))   # bash keeps the last word after done
+            bind(assigned, seg[1], words)
+            continue
+        if word == "done":
+            if loops:
+                name, after = loops.pop()
+                assigned.pop(name, None)
+                if after is not None:
+                    assigned[name] = after
+            continue
+        if word in ("export", "read"):
+            for a in seg[1:]:
+                if word == "export" and "=" in a:
+                    name, value = a.split("=", 1)
+                    bind(assigned, name, [value])
+                elif word == "read" and not a.startswith("-"):
+                    assigned.pop(a, None)              # read assigns from input: unknown from here on
+            continue
+        if word == "xargs":
+            i, repl = 1, None
+            while i < len(seg) and seg[i].startswith("-"):
+                if seg[i].startswith("-I") and len(seg[i]) > 2:
+                    repl = seg[i][2:]
+                if seg[i] in XARGS_VALUE and i + 1 < len(seg):
+                    repl = seg[i + 1] if seg[i] == "-I" else repl
+                    i += 1
+                i += 1
+            seg = [PIPED if repl and repl in a else a for a in seg[i:]] + ([] if repl else [PIPED])
+            if len(seg) < 2:
+                continue
+            word = re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe")
         if word in CD_WORDS:
             args = [a for a in seg[1:] if a.lower() not in ("-path", "-literalpath", "/d")]
             if word == "pushd":
@@ -290,7 +365,7 @@ def init_targets(cmd: str, cwd: str, shell: str = "bash", depth: int = 0) -> lis
             try:
                 here = resolve_dir(here, args[0] if args else "", shell)
             except Unresolvable:
-                here = None          # judged only if a later init or clone depends on it
+                here = None
             continue
         if word == "popd":
             here = stack.pop() if stack else None
@@ -298,25 +373,49 @@ def init_targets(cmd: str, cwd: str, shell: str = "bash", depth: int = 0) -> lis
         if word in WRAPPERS and depth == 0:
             flag, inner_shell = WRAPPERS[word]
             lowered = [a.lower() for a in seg]
-            for f in (flag, "-command"):
+            for f in (flag, "-command", "//c"):
                 if f in lowered and lowered.index(f) + 1 < len(seg):
-                    found += init_targets(seg[lowered.index(f) + 1], str(here) if here else cwd, inner_shell, 1)
+                    i = lowered.index(f) + 1
+                    rest = seg[i:]                      # cmd /c "one quoted string" is itself the command line
+                    inner = " ".join(f'"{a}"' if " " in a else a for a in rest) if word == "cmd" and len(rest) > 1 \
+                        else rest[0]
+                    yield from command_segments(inner, str(here) if here else cwd, inner_shell, 1)
                     break
             continue
-        if word != "git":
+        yield seg, here, shell, dict(assigned)
+
+
+def git_args(args: list[str], where: Path | None, shell: str) -> tuple[list[str], Path | None]:
+    """git's global options skipped and -C followed: (the subcommand and its arguments, the directory or None)."""
+    rest = args
+    while rest and rest[0].startswith("-"):
+        opt = rest[0].split("=", 1)[0]
+        if opt in GIT_GLOBAL_VALUE and "=" not in rest[0] and len(rest) > 1:
+            if opt == "-C":
+                try:
+                    where = resolve_dir(where, rest[1], shell)
+                except Unresolvable:
+                    where = None
+            rest = rest[2:]
+        else:
+            rest = rest[1:]
+    return rest, where
+
+
+def init_targets(cmd: str, cwd: str, shell: str = "bash") -> list[Path]:
+    """Every directory a git init or clone in `cmd` would create a repo in, in order. Raises Unresolvable when that
+    cannot be told; the guard denies then. Known limits: docs/work/fix-guard-init-branch/README.md § Known limits."""
+    try:
+        segments = list(command_segments(cmd, cwd, shell))
+    except ValueError as e:
+        if GIT_INIT_OR_CLONE.search(PS_HERE_STRING.sub("''", HEREDOC.sub("<<HEREDOC", cmd))):
+            raise Unresolvable(str(e)) from e
+        return []
+    found: list[Path] = []
+    for seg, here, sh, _ in segments:
+        if re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe") != "git":
             continue
-        rest, where = seg[1:], here
-        while rest and rest[0].startswith("-"):
-            opt = rest[0].split("=", 1)[0]
-            if opt in GIT_GLOBAL_VALUE and "=" not in rest[0] and len(rest) > 1:
-                if opt == "-C":
-                    try:
-                        where = resolve_dir(where, rest[1], shell)
-                    except Unresolvable:
-                        where = None     # only an init or clone needs it (checked below)
-                rest = rest[2:]
-            else:
-                rest = rest[1:]
+        rest, where = git_args(seg[1:], here, sh)
         if not rest or rest[0] not in ("init", "clone"):
             continue
         sub, args = rest[0], rest[1:]
@@ -333,10 +432,179 @@ def init_targets(cmd: str, cwd: str, shell: str = "bash", depth: int = 0) -> lis
             continue                     # Known limits: a shell variable in a target is not judged
         if where is None and not re.match(r"^(?:[A-Za-z]:[\\/]|/)", target):
             raise Unresolvable("the working directory is not known statically")
-        resolved = resolve_dir(where, target, shell)
+        resolved = resolve_dir(where, target, sh)
         if resolved is not None:
             found.append(resolved)
     return found
+
+
+def delete_targets(seg: list[str], here: Path | None, shell: str) -> list[tuple[str, str, Path | None]]:
+    """(form, target, directory it is relative to) for each tree a recursive delete in this command would remove."""
+    word = re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe")
+    args = seg[1:]
+    if word == "git":
+        rest, where = git_args(args, here, shell)
+        pos = [a for a in rest[2:] if not a.startswith("-")]
+        return [(GIT_REMOVE, pos[0] if pos else PIPED, where)] if rest[:2] == ["worktree", "remove"] else []
+    if word in ("rd", "rmdir") and any(CMD_SWITCH.fullmatch(a) and a.lower().endswith("s") for a in args):
+        return [("rmdir /s", a, here) for a in args if not CMD_SWITCH.fullmatch(a)]
+    if word == "rm" and shell == "bash":
+        cut = args.index("--") if "--" in args else len(args)
+        flags, pos = args[:cut], [a for a in args[:cut] if not a.startswith("-")] + args[cut + 1:]
+        recursive = any(re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*", a) or a == "--recursive" for a in flags)
+        return [("rm -r", a, here) for a in pos] if recursive else []
+    if word in PS_DELETE and shell == "powershell":
+        names = [a.lower().split(":", 1)[0] for a in args]
+        if not any(len(n) > 1 and n.startswith("-") and "-recurse".startswith(n) for n in names):
+            return []
+        targets, i = [], 0
+        while i < len(args):
+            n = names[i]
+            if n in PS_TARGET_OPTS:
+                value = args[i].split(":", 1)[1] if ":" in args[i] else (args[i + 1] if i + 1 < len(args) else "")
+                targets += value.split(",")
+                i += 1 if ":" in args[i] else 2
+                continue
+            if n in PS_VALUE_OPTS:
+                i += 2
+                continue
+            if not n.startswith("-"):
+                targets += args[i].split(",")
+            i += 1
+        return [("Remove-Item -Recurse", t, here) for t in [t for t in targets if t] or [PIPED]]
+    return []
+
+
+def substitute(text: str, assigned: dict[str, list[str]]) -> list[str]:
+    """`text` with each variable replaced by every value it holds. Raises Unresolvable for an unknown variable."""
+    m = VARIABLE.search(text)
+    if not m:
+        return [text]
+    values = assigned.get(m.group(1) or m.group(2) or "")
+    if values is None:
+        raise Unresolvable(f"`{m.group(0)}` is not known statically")
+    out = [t for v in values for t in substitute(text[:m.start()] + v + text[m.end():], assigned)]
+    if len(out) > MAX_MATCHES:
+        raise Unresolvable(f"it expands to more than {MAX_MATCHES} paths")
+    return out
+
+
+def expand(target: str, base: Path | None, shell: str, assigned: dict[str, list[str]]) -> list[Path]:
+    """The paths `target` names: known variables substituted, wildcards globbed one directory listing at a time, at
+    most MAX_MATCHES. Raises Unresolvable when it cannot be told."""
+    if target == PIPED:
+        raise Unresolvable("the paths come from a pipe or xargs")
+    paths: list[Path] = []
+    for text in substitute(target, assigned):
+        resolved = resolve_dir(base, text, shell)
+        if resolved is None:
+            continue
+        if str(resolved).startswith("\\\\"):
+            raise Unresolvable("a network (UNC) path is not scanned: one listing can outlast the hook's budget")
+        if not WILDCARD.search(str(resolved)):
+            paths.append(resolved)
+            continue
+        parts = resolved.parts
+        k = next(i for i, p in enumerate(parts) if WILDCARD.search(p))
+        if k < 2:
+            raise Unresolvable("a wildcard at the drive root")
+        paths += islice(Path(*parts[:k]).glob(str(Path(*parts[k:]))), MAX_MATCHES + 1)
+        if len(paths) > MAX_MATCHES:
+            raise Unresolvable(f"it matches more than {MAX_MATCHES} paths")
+    return paths
+
+
+def is_link(p: Path) -> bool:
+    return p.is_symlink() or p.is_junction()
+
+
+def outside_links(tree: Path, deadline: float) -> list[str]:
+    """Links in <tree>/node_modules, <tree>/*/node_modules (and their @scopes), or in <tree> when it is a node_modules,
+    whose target is outside <tree>: `git worktree remove` follows them and deletes the target."""
+    if is_link(tree) or not tree.is_dir():
+        return []                        # deleting a link itself removes only the link
+    root = os.path.normcase(os.path.realpath(tree))
+    dirs = [tree / "node_modules", *([tree] if tree.name.lower() == "node_modules" else [])]
+    children = list(islice(tree.iterdir(), MAX_CHILDREN + 1))
+    if len(children) > MAX_CHILDREN:
+        log_note(f"recursive-delete check: {tree} has more than {MAX_CHILDREN} entries; the rest not inspected")
+    for child in children[:MAX_CHILDREN]:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"link scan over {LINK_SCAN_SECONDS} s")
+        if child.name.lower() != "node_modules" and not is_link(child) and (child / "node_modules").is_dir():
+            dirs.append(child / "node_modules")
+    found = []
+    for nm in dirs:
+        if is_link(nm) or not nm.is_dir():
+            continue
+        entries = list(islice(nm.iterdir(), MAX_NM_ENTRIES))
+        entries += [q for d in entries if d.name.startswith("@") and not is_link(d) and d.is_dir()
+                    for q in islice(d.iterdir(), MAX_NM_ENTRIES)]
+        for p in entries:
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"link scan over {LINK_SCAN_SECONDS} s")
+            target = os.path.normcase(os.path.realpath(p)) if is_link(p) else ""
+            if target and target != root and not target.startswith(root.rstrip(os.sep) + os.sep):
+                found.append(str(p))
+    return found
+
+
+def log_note(note: str) -> None:
+    """Fail-open notes: to stderr and to ~/.claude/logs/guard.log (CLAUDE_GUARD_LOG overrides, for tests)."""
+    line = f"{datetime.now().isoformat(timespec='seconds')} {note}"
+    print(line, file=sys.stderr)
+    path = Path(os.environ.get("CLAUDE_GUARD_LOG") or Path(__file__).resolve().parents[1] / "logs" / "guard.log")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass                             # stderr above still carries the note
+
+
+def unknown_worktree(target: str, why: str) -> dict:
+    return decide("deny", f"Cannot check the worktree `{target.replace(PIPED, '<pipe>')}` for node_modules links "
+                          f"({why}); `git worktree remove` follows them and deletes their targets. Pass the worktree as "
+                          "a literal path (no unknown variable, pipe or xargs), or first remove its links with "
+                          "`cmd /c rmdir \"<link>\"` without /s.")
+
+
+def linked_delete_denial(event: dict) -> dict | None:
+    """`git worktree remove` of a tree whose node_modules links point outside it, or whose path cannot be told: deny.
+    Other recursive deletes (rm -r, Remove-Item -Recurse, rmdir /s) removed only the link when measured: a found link
+    or an unreadable path is written to the guard log and the command allowed."""
+    raw = (event.get("tool_input") or {}).get("command") or ""
+    if not DELETE_HINT.search(raw):
+        return None
+    shell = "powershell" if event.get("tool_name") == "PowerShell" else "bash"
+    deadline = time.monotonic() + LINK_SCAN_SECONDS
+    try:
+        jobs = [(form, target, base, sh, assigned)
+                for seg, here, sh, assigned in command_segments(raw, event.get("cwd") or os.getcwd(), shell)
+                for form, target, base in delete_targets(seg, here, sh)]
+    except Exception as e:               # rule boundary: no command text may stop the rules after this one
+        if GIT_REMOVE_TEXT.search(raw):
+            return unknown_worktree(raw[:200], f"command not parsed: {e}")
+        log_note(f"recursive-delete check: command not parsed ({type(e).__name__}: {e}), not inspected: {raw[:300]}")
+        return None
+    for form, target, base, sh, assigned in jobs:
+        try:
+            links = [link for tree in expand(target, base, sh, assigned) for link in outside_links(tree, deadline)]
+        except Exception as e:           # boundary per target: unknown path, OSError, timeout, a glob it rejects
+            if form == GIT_REMOVE:
+                return unknown_worktree(target, str(e))
+            log_note(f"recursive-delete check: {form} `{target.replace(PIPED, '<pipe>')}` not inspected "
+                     f"({type(e).__name__}: {e}); allowed: {raw[:300]}")
+            continue
+        if links and form == GIT_REMOVE:
+            return decide("deny", f"This recursive delete would follow links into their targets and delete them: "
+                                  f"{', '.join(links[:3])}. Remove each link first, which deletes only the link: "
+                                  "`cmd /c rmdir \"<link>\"` without /s (from Bash `cmd //c rmdir \"<link>\"`), or "
+                                  "`rm <link>` for a symlink. Then remove the worktree.")
+        if links:
+            log_note(f"recursive-delete check: {form} `{target}` holds links pointing outside it "
+                     f"({', '.join(links[:3])}); allowed, as {form} removed only the link when measured: {raw[:300]}")
+    return None
 
 
 def check_shell(event: dict) -> dict | None:
@@ -355,9 +623,8 @@ def check_shell(event: dict) -> dict | None:
         return decide("deny", "Never force-push main/master.")
     if re.search(r"\bgit\b[^|;&]*\bstash\b(?!\s+(list|show)\b)|--autostash", cmd):
         return decide("deny", "No git stash: commit to a branch or use a worktree (stash loses work in shared checkouts).")
-    if (m := WORKTREE_REMOVE.search(ti.get("command") or "")) and (links := worktree_links(m.group(1), cwd)):
-        return decide("deny", f"Worktree has links that removal would follow into their targets: {', '.join(links[:3])}. "
-                              "Delete the links themselves first (cmd /c rmdir <link>), then remove the worktree.")
+    if denial := linked_delete_denial(event):
+        return denial
     if re.search(r"\bpython3\b", cmd) and event.get("tool_name") == "Bash":
         return decide("deny", "Use `python`, not `python3`, on this machine.")
     if re.search(r"(^|[;&|]\s*)(npm\s+(i|install|add)\b|yarn(\s+add)?\b)", cmd) and has_pnpm_lock(cwd):

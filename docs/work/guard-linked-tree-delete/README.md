@@ -1,7 +1,7 @@
 ---
 id: guard-linked-tree-delete
 type: bugfix
-status: spec-locked
+status: building
 touches: [harness]
 layers:
   architecture: none
