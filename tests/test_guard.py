@@ -7,21 +7,37 @@ from __future__ import annotations
 
 import _winapi
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import pytest
 
-HOOK = Path(__file__).resolve().parents[1] / "hooks" / "guard.py"
+CLAUDE_HOME = Path(__file__).resolve().parents[1]
+# GUARD_HOOK points the suite at a proposed copy of the hook (a subagent may not edit hooks/); default: the real one.
+HOOK = Path(os.environ.get("GUARD_HOOK") or CLAUDE_HOME / "hooks" / "guard.py")
 CWD = "D:/repo"
+GUARD_LOG = Path(tempfile.mkdtemp(prefix="guard-test-")) / "guard.log"   # never the real ~/.claude/logs
+# The hook imports scripts/fleet_paths; git is on PATH so a rule that runs git completes instead of crashing.
+ENV = {"PATH": "", "SYSTEMROOT": "C:/Windows", "PYTHONPATH": str(CLAUDE_HOME / "scripts")}
+GIT_DIR = str(Path(shutil.which("git") or "git").parent)
+
+
+def hook(tool: str, tool_input: dict, **extra: object) -> dict | None:
+    event = {"tool_name": tool, "tool_input": tool_input, "cwd": CWD, "permission_mode": "default", **extra}
+    out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
+                         timeout=30, env={**ENV, "PATH": GIT_DIR, "CLAUDE_GUARD_LOG": str(GUARD_LOG)})
+    assert out.returncode == 0, out.stderr          # a crash is not an allow decision
+    return json.loads(out.stdout)["hookSpecificOutput"] if out.stdout.strip() else None
 
 
 def run(tool: str, tool_input: dict, **extra: object) -> str | None:
-    event = {"tool_name": tool, "tool_input": tool_input, "cwd": CWD, "permission_mode": "default", **extra}
-    out = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                         timeout=30, env={"PATH": "", "SYSTEMROOT": "C:/Windows"})
-    return json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"] if out.stdout.strip() else None
+    out = hook(tool, tool_input, **extra)
+    return out["permissionDecision"] if out else None
 
 
 @pytest.mark.parametrize("cmd", [
@@ -126,7 +142,7 @@ def _bad_repo_target(path: str) -> bool:
     out = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import guard; "
                           "from pathlib import Path; print(guard.bad_repo_target(Path(sys.argv[2])))",
                           str(HOOK.parent), path], capture_output=True, text=True, timeout=30,
-                         env={"PATH": "", "SYSTEMROOT": "C:/Windows"})
+                         env=ENV)
     return out.stdout.strip() == "True"
 
 
@@ -154,7 +170,7 @@ def _targets(cmd: str, cwd: str, shell: str = "bash") -> list[str] | str:
             "except guard.Unresolvable:\n"
             "    print(json.dumps('UNRESOLVABLE'))\n")
     out = subprocess.run([sys.executable, "-c", code, str(HOOK.parent), cmd, cwd, shell], capture_output=True,
-                         text=True, timeout=30, env={"PATH": "", "SYSTEMROOT": "C:/Windows"})
+                         text=True, timeout=30, env=ENV)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -304,3 +320,210 @@ def test_a_subshell_cd_does_not_leak():
 def test_another_drive_is_not_judged():
     """fix-guard-init-branch/AC-8 (code review T1)"""
     assert _targets("git init C:x", "D:/repo/Lib") == []
+
+
+# ---------------------------------------------------------------- guard-linked-tree-delete (2026-12-05)
+# Incident 2026-12-05: `git worktree remove ../cortex-wt-pr$n` in a loop, after `cd <repo>`, deleted the target of the
+# npm `file:` junction node_modules/meter. The 2026-10-28 rule read the path literally (`$n`, from the event cwd).
+# Measured 2026-12-05 (git 2.39.0, PowerShell 5.1): only `git worktree remove` emptied a junction's target; Git Bash
+# `rm -rf`, `cmd rd /s /q` and `Remove-Item -Recurse` removed the junction alone. So git is denied, the rest noted.
+
+@pytest.fixture
+def linked(tmp_path: Path) -> dict:
+    """<tmp>/Lib/meter (the link target) and <tmp>/Assistant/{cortex, wt-pr32, wt-pr35} with wt-pr32/node_modules/meter
+    a junction to it, as `npm install` of a `file:` dependency makes on Windows; wt-pr35 has no link."""
+    target = tmp_path / "Lib" / "meter"
+    target.mkdir(parents=True)
+    (target / "package.json").write_text("{}")
+    (tmp_path / "Assistant" / "cortex").mkdir(parents=True)
+    (tmp_path / "Assistant" / "wt-pr35" / "node_modules" / "x").mkdir(parents=True)
+    wt = tmp_path / "Assistant" / "wt-pr32"
+    (wt / "node_modules").mkdir(parents=True)
+    _winapi.CreateJunction(str(target), str(wt / "node_modules" / "meter"))
+    return {"root": tmp_path, "wt": wt, "repo": tmp_path / "Assistant" / "cortex", "target": target}
+
+
+def _fill(template: str, linked: dict) -> str:
+    wt = linked["wt"]
+    return template.format(p=wt.as_posix(), w=str(wt), parent=wt.parent.as_posix(), repo=linked["repo"].as_posix(),
+                           msys="/" + wt.drive[0].lower() + wt.as_posix()[2:])
+
+
+def _noted(tool: str, cmd: str, **extra: object) -> tuple[dict | None, str]:
+    """The hook's output and the guard-log lines this one run added."""
+    before = GUARD_LOG.read_text(encoding="utf-8") if GUARD_LOG.exists() else ""
+    out = hook(tool, {"command": cmd}, **extra)
+    return out, (GUARD_LOG.read_text(encoding="utf-8") if GUARD_LOG.exists() else "")[len(before):]
+
+
+# guard-linked-tree-delete/AC-1
+def test_the_incident_command_is_denied(linked):
+    """guard-linked-tree-delete/AC-1: the 2026-12-05 command, verbatim apart from the paths."""
+    cmd = (f"cd {linked['repo'].as_posix()} && for n in 32 35 36; do git worktree remove ../wt-pr$n || "
+           f"git worktree remove --force ../wt-pr$n; rm -f ../npmlog-pr$n.txt; done; git worktree list")
+    assert run("Bash", {"command": cmd}) == "deny"
+
+
+@pytest.mark.parametrize("tool,template,why", [
+    ("Bash", "cd {repo} && for d in ../wt-pr32 ../wt-pr35; do git worktree remove --force $d; done", "linked"),
+    ("Bash", "cd {repo} && for d in ../wt-pr35 ../wt-pr32; do git worktree remove $d; done", "linked"),
+    ("Bash", "cd {repo} && export WT=.. && git worktree remove --force $WT/wt-pr32", "linked"),
+    ("Bash", "cd {repo}; W=../wt-pr32; git worktree remove ${{W}}", "linked"),
+    ("Bash", "cd {repo} && git worktree list --porcelain | while read p; do git worktree remove $p; done", "literal"),
+    ("Bash", "cd {repo} && ls -d ../wt-* | xargs git worktree remove --force", "literal"),
+    ("Bash", "cd {repo} && ls -d ../wt-* | xargs -I{{}} git worktree remove {{}}", "literal"),
+    ("PowerShell", "cd {repo}; Get-ChildItem ..\\wt-* | ForEach-Object {{ git worktree remove $_ }}", "literal"),
+    ("PowerShell", "cd {repo}; Get-ChildItem ..\\wt-* | % {{git worktree remove --force $_.FullName}}", "literal"),
+    ("Bash", "cd {repo} && git worktree remove $(ls -d ../wt-*)", "literal"),
+    ("Bash", "git worktree remove //nonexistent.invalid/share/wt", "literal"),
+])
+# guard-linked-tree-delete/AC-1
+def test_a_worktree_named_by_a_loop_variable_or_pipe_is_resolved_or_denied(linked, tool, template, why):
+    """guard-linked-tree-delete/AC-1 (review finding 1): loop words and NAME=value are substituted; a target still
+    unknown (read, xargs, ForEach-Object, $(...), a network path) is denied with a request for a literal path."""
+    out = hook(tool, {"command": _fill(template, linked)})
+    assert out and out["permissionDecision"] == "deny", template
+    assert ("meter" if why == "linked" else "literal path") in out["permissionDecisionReason"], out
+
+
+@pytest.mark.parametrize("template", [
+    "cd {repo} && for d in ../wt-pr35 ../absent; do git worktree remove $d; done",
+    "cd {repo} && W=../wt-pr35 && git worktree remove --force $W",
+])
+# guard-linked-tree-delete/AC-1
+def test_a_resolved_loop_over_worktrees_without_links_is_allowed(linked, template):
+    """guard-linked-tree-delete/AC-1: expansion resolves the target; it is not a blanket denial of variables."""
+    assert run("Bash", {"command": _fill(template, linked)}) is None
+
+
+@pytest.mark.parametrize("tool,template", [
+    ("Bash", 'git worktree remove "{p}"'), ("Bash", "git worktree remove -f {p}"),
+    ("Bash", "git worktree remove --force --force {p}"), ("Bash", "git -C {repo} worktree remove ../wt-pr32"),
+    ("Bash", "cd {repo}; git worktree remove ../wt-pr32"), ("Bash", "git worktree remove {msys}"),
+    ("PowerShell", "git worktree remove --force {w}"), ("Bash", 'bash -c "git worktree remove {p}"'),
+    ("Bash", "git worktree remove {parent}/wt-pr3*"),
+])
+# guard-linked-tree-delete/AC-2
+def test_git_worktree_remove_of_a_tree_with_an_outside_link_is_denied(linked, tool, template):
+    """guard-linked-tree-delete/AC-2: every path form; the message names the link and the rmdir-without-/s command."""
+    out = hook(tool, {"command": _fill(template, linked)})
+    assert out and out["permissionDecision"] == "deny", template
+    reason = out["permissionDecisionReason"]
+    assert "meter" in reason and "rmdir" in reason and "without /s" in reason, reason
+
+
+@pytest.mark.parametrize("where", ["scoped", "one-down"])
+# guard-linked-tree-delete/AC-2
+def test_links_under_a_scope_or_one_level_down_count(tmp_path, where):
+    """guard-linked-tree-delete/AC-2: <tree>/node_modules/@scope/x and <tree>/*/node_modules/x"""
+    target = tmp_path / "outside"
+    target.mkdir()
+    tree = tmp_path / "tree"
+    nm = {"scoped": tree / "node_modules" / "@acme", "one-down": tree / "pkg" / "node_modules"}[where]
+    nm.mkdir(parents=True)
+    _winapi.CreateJunction(str(target), str(nm / "meter"))
+    assert run("Bash", {"command": f"git worktree remove --force {tree.as_posix()}"}) == "deny"
+
+
+@pytest.mark.parametrize("tool,template", [
+    ("Bash", "git worktree remove --force {plain}"), ("Bash", "git worktree remove {inside}"),
+    ("Bash", "rm -f {p}/node_modules/meter"), ("PowerShell", "cmd /c rmdir {w}\\node_modules\\meter"),
+    ("Bash", 'MSYS_NO_PATHCONV=1 cmd /c rmdir "{w}\\node_modules\\meter"'),
+    ("Bash", "git worktree remove {p}/node_modules/meter"), ("Bash", "echo git worktree remove {p}"),
+    ("Bash", "ls -R {p}"), ("Bash", "git worktree remove {deep}"),
+])
+# guard-linked-tree-delete/AC-2
+def test_deletes_without_an_outside_link_stay_allowed(linked, tool, template):
+    """guard-linked-tree-delete/AC-2: no link; a link into the tree itself (pnpm's .pnpm layout); the link alone;
+    prose; and a link deeper than the bounded scan (<tree>/a/b/node_modules) is not judged."""
+    root = linked["root"]
+    plain = root / "plain"
+    (plain / "node_modules" / "x").mkdir(parents=True)
+    inside = root / "pnpmish"
+    (inside / "node_modules" / ".pnpm" / "x").mkdir(parents=True)
+    _winapi.CreateJunction(str(inside / "node_modules" / ".pnpm" / "x"), str(inside / "node_modules" / "x"))
+    deep = root / "deep"
+    (deep / "a" / "b" / "node_modules").mkdir(parents=True)
+    _winapi.CreateJunction(str(linked["target"]), str(deep / "a" / "b" / "node_modules" / "meter"))
+    cmd = template.format(plain=plain.as_posix(), inside=inside.as_posix(), deep=deep.as_posix(),
+                          p=linked["wt"].as_posix(), w=str(linked["wt"]))
+    assert run(tool, {"command": cmd}) is None, cmd
+
+
+# guard-linked-tree-delete/AC-2
+def test_a_commit_message_that_mentions_a_delete_is_a_real_allow(linked):
+    """guard-linked-tree-delete/AC-2 (review finding 5): the hook completes (exit 0, no output); it does not crash."""
+    cmd = _fill('git commit -m "git worktree remove {p}; rm -rf {p}"', linked)
+    assert hook("Bash", {"command": cmd}, cwd=str(linked["root"])) is None
+
+
+@pytest.mark.parametrize("tool,template", [
+    ("Bash", "rm -rf {p}"), ("Bash", "rm -r {p}"), ("Bash", "rm -Rf {p}"), ("Bash", "rm --recursive --force {p}"),
+    ("Bash", "cd {parent} && rm -rf wt-pr32"), ("Bash", "S={parent}; rm -rf $S/wt-pr32"),
+    ("Bash", 'cmd //c rd /s /q "{w}"'), ("Bash", 'MSYS_NO_PATHCONV=1 cmd /c rmdir /s /q "{w}"'),
+    ("PowerShell", "Remove-Item -Recurse -Force {p}"), ("PowerShell", "Remove-Item -LiteralPath '{p}' -Recurse"),
+    ("PowerShell", "rm -r -fo {p}"), ("PowerShell", "rd /s {w}"), ("Bash", 'bash -c "rm -rf {p}"'),
+    ("Bash", "for d in a b; do rm -rf {parent}/wt-*; done"), ("Bash", "rm -rf {p}/node_modules"),
+])
+# guard-linked-tree-delete/AC-3
+def test_other_recursive_deletes_of_a_linked_tree_are_allowed_with_a_note(linked, tool, template):
+    """guard-linked-tree-delete/AC-3 (D1): these forms removed only the junction when measured, so no denial; the
+    outside link is still written to the guard log."""
+    out, note = _noted(tool, _fill(template, linked))
+    assert out is None, template
+    assert "meter" in note and "outside" in note, note
+
+
+@pytest.mark.parametrize("tool,cmd,says", [
+    ("Bash", "rm -rf $UNKNOWN_DIR/build", "not inspected"),
+    ("PowerShell", "Get-ChildItem C:/nowhere/wt | Remove-Item -Recurse -Force", "not inspected"),
+    ("Bash", "ls -d ../wt-* | xargs rm -rf", "not inspected"),
+    ("Bash", "rm -rf //nonexistent.invalid/share/wt", "network"),
+])
+# guard-linked-tree-delete/AC-3
+def test_an_uninspectable_delete_is_allowed_with_a_logged_note(tool, cmd, says):
+    """guard-linked-tree-delete/AC-3 (review findings 3, 7): unknown, pipeline and network targets are noted, fast."""
+    start = time.monotonic()
+    out, note = _noted(tool, cmd)
+    assert out is None
+    assert time.monotonic() - start < 2.0, "a network path must not be scanned"
+    assert says in note, note
+
+
+# guard-linked-tree-delete/AC-3
+def test_an_input_that_breaks_the_scan_is_noted_and_later_rules_still_run():
+    """guard-linked-tree-delete/AC-3 (review finding 4): the glob of `x*/C:` raised NotImplementedError, the hook
+    exited 1 and skipped every later rule. Now: a note, and the python3 rule after it still denies."""
+    out, note = _noted("Bash", 'rm -rf "x*/C:"; python3 x.py')
+    assert out and out["permissionDecision"] == "deny" and "python3" in out["permissionDecisionReason"], out
+    assert "not inspected" in note, note
+
+
+@pytest.mark.parametrize("tool,template", [
+    ("Bash", "cd {repo} && timeout 60 git worktree remove --force ../wt-pr32"),
+    ("Bash", "cd {repo} && timeout -k 5 60s git worktree remove ../wt-pr32"),
+    ("Bash", "cd {repo} && timeout --signal=KILL 2m git worktree remove ../wt-pr32"),
+    ("Bash", "cd {repo} && stdbuf -o0 git worktree remove ../wt-pr32"),
+    ("Bash", "cd {repo} && nice -n 10 git worktree remove ../wt-pr32"),
+    ("Bash", "cd {repo} && nohup timeout 60 git worktree remove ../wt-pr32"),
+    ("Bash", 'cd {repo} && cmd //c "git worktree remove ..\\wt-pr32"'),
+    ("PowerShell", 'cd {repo}; cmd /c "git worktree remove ..\\wt-pr32"'),
+    ("Bash", "cd {repo} && d=../wt-pr35; for d in ../wt-pr32; do :; done; git worktree remove $d"),
+])
+# guard-linked-tree-delete/AC-1
+def test_a_worktree_removal_behind_a_launcher_or_a_quoted_cmd_is_denied(linked, tool, template):
+    """guard-linked-tree-delete/AC-1 (second review): timeout, nice and stdbuf put the next word in command position;
+    cmd /c "one quoted string" is read as a command line; a loop variable keeps its last value after done."""
+    out = hook(tool, {"command": _fill(template, linked)})
+    assert out and out["permissionDecision"] == "deny", template
+
+
+@pytest.mark.parametrize("template", [
+    "cd {repo} && timeout 60 git worktree remove ../wt-pr35",
+    "cd {repo} && timeout 60 git status",
+    "timeout 5 python -c 'print(1)'",
+])
+# guard-linked-tree-delete/AC-2
+def test_a_launcher_in_front_of_a_safe_command_stays_allowed(linked, template):
+    """guard-linked-tree-delete/AC-2: reading through a launcher does not deny what was allowed without it."""
+    assert run("Bash", {"command": _fill(template, linked)}) is None
