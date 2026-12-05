@@ -1,7 +1,7 @@
 {
   "cleanupPeriodDays": 180,
   "env": {
-    "BROWSER": "cmd.exe /c start \"\"",
+    "BROWSER": "C:/PROGRA~1/BraveSoftware/Brave-Browser/Application/brave.exe",
     "CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION": "1000"
   },
   "permissions": {
@@ -17,6 +17,7 @@
     "ask": [],
     "defaultMode": "auto"
   },
+  "model": "fable",
   "hooks": {
     "SessionStart": [
       {
@@ -152,7 +153,7 @@
   },
   "enabledPlugins": {
     "supabase@claude-plugins-official": true,
-    "vercel@claude-plugins-official": true,
+    "vercel@claude-plugins-official": false,
     "frontend-design@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true,
     "explanatory-output-style@claude-plugins-official": false,
@@ -160,14 +161,41 @@
     "notion@claude-plugins-official": true,
     "stripe@claude-plugins-official": true,
     "sentry@claude-plugins-official": true,
-    "discord@claude-plugins-official": true
+    "discord@claude-plugins-official": true,
+    "caveman@caveman": true,
+    "ponytail@ponytail": true,
+    "i-have-adhd@i-have-adhd": true
+  },
+  "extraKnownMarketplaces": {
+    "caveman": {
+      "source": {
+        "source": "github",
+        "repo": "JuliusBrussee/caveman"
+      }
+    },
+    "ponytail": {
+      "source": {
+        "source": "github",
+        "repo": "DietrichGebert/ponytail"
+      }
+    },
+    "i-have-adhd": {
+      "source": {
+        "source": "github",
+        "repo": "ayghri/i-have-adhd"
+      }
+    }
   },
   "outputStyle": "terse-ledger",
   "feedbackDrafts": "notify",
   "effortLevel": "high",
   "modelSettings": {
     "claude-opus-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "high",
+      "autoCompactWindow": "auto"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "medium"
     }
   },
   "autoUpdatesChannel": "latest",
