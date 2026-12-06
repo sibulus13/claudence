@@ -68,7 +68,7 @@ if ($name) {
 # Effort on stdin is a string or {level:"high"}; fall back to settings.json.
 $eff_val = Get-Prop $d 'effort'
 if ($null -eq $eff_val) {
-    $cfg = try { Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+    $cfg = try { Get-Content "$HOME\.claude\settings.json" -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop } catch { $null }
     $eff_val = Get-Prop $cfg 'effortLevel'
 }
 $effort = if ($eff_val -is [string]) { $eff_val } else { [string](Get-Prop $eff_val 'level') }
@@ -109,7 +109,7 @@ if ($null -ne $elapsed_min) {
 
 # --- Context, as a share of the session's auto-compact window ---
 $used = Get-Prop (Get-Prop $d 'context_window') 'used_percentage'
-if ($null -ne $used) {
+if ($used -is [ValueType]) {
     $ctx = [int][Math]::Round([double]$used)
     $col = if ($ctx -ge $CTX_ALERT_PCT) { $red } elseif ($ctx -ge $CTX_WARN_PCT) { $yellow } else { $dim }
     $parts += "${col}ctx ${ctx}%${reset}"
