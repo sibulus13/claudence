@@ -1,286 +1,155 @@
 # statusline.ps1
-# Runs after each assistant message. Outputs session KPIs with rolling-average trend comparison.
+# One short row per session, so two or more sessions side by side are not truncated (owner 2026-12-06).
 #
-# Layout (no history):   6p  1o  1a  |  69%  $3.45  34m
-# Layout (with history): 6p  1o/11%  2a/22%  |  78%  $4.52  3h 54m
-# Layout (retro needed): !  6p  1o/11%  2a/22%  |  78%  $4.52  3h 54m
+# Layout:  prio · FB5.2 H · 2h14m · ctx 62%
 #
-#   Np      N prompts this session (cyan)
-#   No/R%   N overrides / R% rate (red label; rate color = red if above avg, green if below)
-#   Na/R%   N add/alt   / R% rate (yellow label; same rate coloring)
-#   Nd/R%   N denied+ctx / R% rate (red; only shown when > 0)
-#   !       retro threshold reached — run /retrospect (red prefix, reads cumulative.json)
-#   |       separator before meta
-#   %       context window used (green/yellow/red, no label)
-#   $       session cost (dim)
-#   Xm      elapsed time (dim)
-#   |/-\    ASCII spinner — Claude is currently running (yellow)
+#   prio     session name (from /rename), only when set, cut to 14 characters
+#   FB5.2 H  model tier + version, effort (L M H XH MX A)
+#   2h14m    time since the session started
+#   ctx 62%  how far the context has gone toward this session's auto-compact window (100% = compaction).
+#            Claude Code's `used_percentage` is already measured against that window, whatever its size
+#            (seen 2026-12-06: 156,831 tokens of a 1,000,000 window reported as 39%, a 400k limit).
+#
+# Colour: everything is dim. Only a value that needs attention is coloured:
+#   ctx yellow from 70%, red from 90%; "!retro" red when a retrospective is due;
+#   one amber row per blocker in the working folder's helm-status.json.
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding            = [System.Text.Encoding]::UTF8
 
 $E      = [char]27
 $reset  = "${E}[0m"
-$cyan   = "${E}[36m"
-$green  = "${E}[32m"
 $yellow = "${E}[33m"
 $red    = "${E}[31m"
 $dim    = "${E}[2m"
+$sep    = " ${dim}" + [char]0x00B7 + "${reset} "
 
-function Color-By-Rate([double]$rate) {
-    if ($rate -ge 0.5)  { return $red }
-    if ($rate -ge 0.25) { return $yellow }
-    return $reset
-}
+$CTX_WARN_PCT     = 70   # yellow: compact at the next logical boundary
+$CTX_ALERT_PCT    = 90   # red: compaction is close
+$NAME_MAX         = 14
+$MAX_BLOCKER_ROWS = 3
+$HELM_FRESH_HOURS = 24
 
-# Trend relative to rolling average. Threshold: 10 percentage points.
-# Returns: '+' worse, '-' better, '' flat (not shown)
-function Get-Trend([double]$cur, [double]$avg) {
-    $diff = $cur - $avg
-    if ($diff -gt 0.10)  { return '+' }
-    if ($diff -lt -0.10) { return '-' }
-    return ''
-}
-
-function Trend-Color([string]$t) {
-    if ($t -eq '+') { return $red   }
-    if ($t -eq '-') { return $green }
-    return $reset
-}
-
-# --- Read statusLine stdin (context window, cost) ---
 $stdin_raw = [Console]::In.ReadToEnd()
-$ctx_data  = try { $stdin_raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+$d = try { $stdin_raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
 
-$ctx_pct  = if ($ctx_data -and $ctx_data.context_window -and ($null -ne $ctx_data.context_window.used_percentage)) {
-    [int]$ctx_data.context_window.used_percentage
-} else { $null }
-$cost_usd = if ($ctx_data -and $ctx_data.cost -and ($null -ne $ctx_data.cost.total_cost_usd)) {
-    $ctx_data.cost.total_cost_usd
-} else { $null }
-$stdin_session_id = if ($ctx_data -and $ctx_data.session_id) { [string]$ctx_data.session_id } else { $null }
-$model_name = if ($ctx_data -and $ctx_data.model -and $ctx_data.model.display_name) { [string]$ctx_data.model.display_name } else { $null }
-
-# --- Read session KPIs ---
-# Per-session state file (keyed by session_id) so parallel terminals don't collide.
-$state_file = if ($stdin_session_id) { "$HOME\.claude\telemetry\state-$stdin_session_id.json" } else { $null }
-$state = if ($state_file -and (Test-Path $state_file)) {
-    try { Get-Content $state_file -Raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
-} else { $null }
-
-$p  = if ($state) { [int]$state.prompts         } else { 0 }
-$o  = if ($state) { [int]$state.overrides       } else { 0 }
-$a  = if ($state) { [int]$state.additions       } else { 0 }
-$dc = if ($state -and $state.PSObject.Properties['denial_contexts']) { [int]$state.denial_contexts } else { 0 }
-
-# --- Session runtime ---
-$runtime_str = ''
-if ($state -and $state.started_at) {
-    $elapsed_min = [int](([DateTime]::Now - [DateTime]::Parse($state.started_at)).TotalMinutes)
-    $runtime_str = if ($elapsed_min -ge 60) {
-        $h = [int]($elapsed_min / 60); $m = $elapsed_min % 60
-        "  ${dim}${h}h ${m}m${reset}"
-    } else {
-        "  ${dim}${elapsed_min}m${reset}"
+# --- Plan usage time series: the real 5h / 7-day meter, appended only when it changes ---
+# ~/.claude/telemetry/rate-limits.jsonl, one line per change. Foreman/Cortex read it to
+# weigh a run's cost against the actual subscription windows.
+try {
+    $rl = if ($d) { $d.rate_limits } else { $null }
+    if ($rl -and $rl.five_hour -and $rl.seven_day) {
+        $rl_key  = "$($rl.five_hour.used_percentage)|$($rl.five_hour.resets_at)|$($rl.seven_day.used_percentage)|$($rl.seven_day.resets_at)"
+        $rl_last = "$HOME\.claude\telemetry\rate-limits.last"
+        $prev    = if (Test-Path $rl_last) { Get-Content $rl_last -Raw } else { '' }
+        if ($prev.Trim() -ne $rl_key) {
+            $row = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); fiveHourPct = $rl.five_hour.used_percentage; fiveHourResetsAt = $rl.five_hour.resets_at; sevenDayPct = $rl.seven_day.used_percentage; sevenDayResetsAt = $rl.seven_day.resets_at }
+            [IO.File]::AppendAllText("$HOME\.claude\telemetry\rate-limits.jsonl", ($row | ConvertTo-Json -Compress) + "`n")
+            Set-Content -Path $rl_last -Value $rl_key -Encoding utf8
+        }
     }
+} catch { }
+
+function Get-Prop($obj, [string]$name) {
+    if ($null -ne $obj -and $obj.PSObject.Properties[$name]) { return $obj.PSObject.Properties[$name].Value }
+    return $null
 }
 
-# --- Read rolling averages ---
-$avg_file = "$HOME\.claude\telemetry\rolling-averages.json"
-$avg_data = if (Test-Path $avg_file) {
-    try { Get-Content $avg_file -Raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
-} else { $null }
+$parts = @()
 
-$has_history = $avg_data -and ([int]$avg_data.session_count) -ge 2
-
-# --- Retro check (reads cumulative without cost to context window) ---
-$retro_needed = $false
-$cum_file = "$HOME\.claude\telemetry\cumulative.json"
-$cum_data = if (Test-Path $cum_file) {
-    try { Get-Content $cum_file -Raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
-} else { $null }
-if ($cum_data) {
-    $retro_needed = (
-        ([int]$cum_data.sessions_since_review) -ge 3 -and
-        ([int]$cum_data.total_score) -ge 6
-    )
+# --- Session name ---
+$name = [string](Get-Prop $d 'session_name')
+if ($name) {
+    if ($name.Length -gt $NAME_MAX) { $name = $name.Substring(0, $NAME_MAX - 1) + [char]0x2026 }
+    $parts += "${dim}${name}${reset}"
 }
 
-# --- Format friction stats ---
-$friction_str = ''
-
-if ($has_history -and $p -gt 0) {
-    $o_rate  = $o  / $p
-    $a_rate  = $a  / $p
-    $dc_rate = $dc / $p
-    $avg_o   = if ($avg_data.avg_o_rate)  { [double]$avg_data.avg_o_rate  } else { 0.0 }
-    $avg_a   = if ($avg_data.avg_a_rate)  { [double]$avg_data.avg_a_rate  } else { 0.0 }
-    $avg_dc  = if ($avg_data.avg_dc_rate) { [double]$avg_data.avg_dc_rate } else { 0.0 }
-
-    $o_trend  = Get-Trend $o_rate  $avg_o
-    $a_trend  = Get-Trend $a_rate  $avg_a
-    $dc_trend = Get-Trend $dc_rate $avg_dc
-
-    $o_pct  = [int]($o_rate  * 100)
-    $a_pct  = [int]($a_rate  * 100)
-    $dc_pct = [int]($dc_rate * 100)
-
-    $o_col  = Color-By-Rate $o_rate
-    $dc_col = Color-By-Rate $dc_rate
-
-    # Rate color encodes trend: red = above avg (worse), green = below avg (better), reset = flat
-    $o_rate_col  = if ($o_trend  -eq '+') { $red } elseif ($o_trend  -eq '-') { $green } else { $reset }
-    $a_rate_col  = if ($a_trend  -eq '+') { $red } elseif ($a_trend  -eq '-') { $green } else { $reset }
-    $dc_rate_col = if ($dc_trend -eq '+') { $red } elseif ($dc_trend -eq '-') { $green } else { $reset }
-
-    if ($o  -gt 0) { $friction_str += "  ${red}${o} Overrides${reset}/${o_rate_col}${o_pct}%${reset}"   }
-    if ($a  -gt 0) { $friction_str += "  ${yellow}${a} Add/Alt${reset}/${a_rate_col}${a_pct}%${reset}" }
-    if ($dc -gt 0) { $friction_str += "  ${red}${dc} Denied+ctx${reset}/${dc_rate_col}${dc_pct}%${reset}" }
-} else {
-    if ($o  -gt 0) { $friction_str += "  ${red}${o} Overrides${reset}"    }
-    if ($a  -gt 0) { $friction_str += "  ${yellow}${a} Add/Alt${reset}" }
-    if ($dc -gt 0) { $friction_str += "  ${red}${dc} Denied+ctx${reset}"   }
-}
-
-# --- Format meta (ctx%, cost) ---
-$meta_parts = @()
-if ($null -ne $ctx_pct) {
-    # Context zones (informed by context-rot research + proactive-compact practice):
-    #   < 60%  green  — healthy
-    #   60-79% yellow — warning: compact at the next logical boundary
-    #   >= 80% red    — red zone: compact now (shows "ctx" label)
-    if ($ctx_pct -ge 80) {
-        $meta_parts += "${red}ctx ${ctx_pct}% COMPACT${reset}"
-    } elseif ($ctx_pct -ge 60) {
-        $meta_parts += "${yellow}ctx ${ctx_pct}%${reset}"
-    } else {
-        $meta_parts += "${green}ctx ${ctx_pct}%${reset}"
-    }
-}
-if ($null -ne $cost_usd) {
-    $cost_str = '$' + ([Math]::Round($cost_usd, 2).ToString('F2'))
-    $meta_parts += "${dim}${cost_str}${reset}"
-}
-$meta = if ($meta_parts.Count -gt 0) { "  ${dim}|${reset}  " + ($meta_parts -join '  ') } else { '' }
-
-# --- Spinner when Claude is running ---
-$running_flag = if ($stdin_session_id) { "$HOME\.claude\telemetry\running-$stdin_session_id.flag" } else { "$HOME\.claude\telemetry\running.flag" }
-$spinner = ''
-if (Test-Path $running_flag) {
-    $frames = @('|', '/', '-', '\')
-    $frame  = $frames[[int](([datetime]::Now.Second * 4 + [int]([datetime]::Now.Millisecond / 250)) % $frames.Length)]
-    $spinner = "  ${yellow}${frame}${reset}"
-}
-
-$retro_pfx = if ($retro_needed) { "${red}!retro${reset}  " } else { '' }
-# Only show the prompt count when we have a real positive number for THIS session;
-# otherwise omit it rather than display a misleading 0.
-$p_str     = if ($p -gt 0) { "${cyan}${p} Prompts${reset}" } else { '' }
-
-# Effort: stdin `effort` is a string or {level:"high"} object (live, per-session); fall back to settings.json.
-# IMPORTANT: capture values by assignment — never put `$ctx_data.effort` bare in a condition,
-# or PowerShell 5.1 emits it to the success stream (leaked "@{level=high}" into the bar).
-$effort  = $null
-$eff_val = $null
-if ($ctx_data -and $ctx_data.PSObject.Properties['effort']) { $eff_val = $ctx_data.effort }
-if ($null -ne $eff_val) {
-    if ($eff_val -is [string]) { $effort = $eff_val }
-    elseif ($eff_val.PSObject.Properties['level']) { $effort = [string]$eff_val.level }
-}
-if (-not $effort) {
+# --- Model and effort ---
+# Effort on stdin is a string or {level:"high"}; fall back to settings.json.
+$eff_val = Get-Prop $d 'effort'
+if ($null -eq $eff_val) {
     $cfg = try { Get-Content "$HOME\.claude\settings.json" -Raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
-    $cfg_eff = if ($cfg) { $cfg.effortLevel } else { $null }
-    if ($null -ne $cfg_eff) {
-        if ($cfg_eff -is [string]) { $effort = $cfg_eff }
-        elseif ($cfg_eff.PSObject.Properties['level']) { $effort = [string]$cfg_eff.level }
-    }
+    $eff_val = Get-Prop $cfg 'effortLevel'
 }
-# Abbreviate effort: low=L med=M high=H xhigh=XH max=MX auto=A
-$eff_abbr = $null
+$effort = if ($eff_val -is [string]) { $eff_val } else { [string](Get-Prop $eff_val 'level') }
+$eff_abbr = ''
 if ($effort) {
-    $el = $effort.ToString().ToLower()
+    $el = $effort.ToLower()
     $eff_abbr = switch -Exact ($el) {
         'low' { 'L' } 'medium' { 'M' } 'high' { 'H' } 'xhigh' { 'XH' } 'max' { 'MX' } 'auto' { 'A' }
         default { $el.Substring(0, [Math]::Min(2, $el.Length)).ToUpper() }
     }
 }
-
-# Short model label: tier code + version, with effort suffix (e.g. "OP 4.8-high")
-$model_str = ''
+$model_name = [string](Get-Prop (Get-Prop $d 'model') 'display_name')
 if ($model_name) {
-    $tier = if ($model_name -match 'Opus') { 'OP' } elseif ($model_name -match 'Sonnet') { 'SN' } elseif ($model_name -match 'Haiku') { 'HK' } elseif ($model_name -match 'Fable') { 'FB' } else { ($model_name.Substring(0, [Math]::Min(2, $model_name.Length))).ToUpper() }
-    $mcol = if ($model_name -match 'Opus') { "${E}[35m" } elseif ($model_name -match 'Sonnet') { "${E}[34m" } elseif ($model_name -match 'Haiku') { $green } else { $cyan }
+    $tier = if ($model_name -match 'Opus') { 'OP' } elseif ($model_name -match 'Sonnet') { 'SN' } elseif ($model_name -match 'Haiku') { 'HK' } elseif ($model_name -match 'Fable') { 'FB' } else { $model_name.Substring(0, [Math]::Min(2, $model_name.Length)).ToUpper() }
     $ver  = if ($model_name -match '(\d+(?:\.\d+)?)') { $Matches[1] } else { '' }
-    $eff_str = if ($eff_abbr) { "${dim} ${eff_abbr}${reset}" } else { '' }
-    $model_str = "${mcol}${tier}${ver}${reset}${eff_str}  "
+    $parts += ("${dim}${tier}${ver} ${eff_abbr}".TrimEnd() + $reset)
 }
 
-# --- Agent breadcrumb (extra rows): from THIS session's helm-status.json ---
-# stdin carries the session's own cwd, so this is inherently per-session/per-tab —
-# no staleness or wrong-project bug like a shared terminal status bar had. Each row
-# gets its own full width (multi-line statusLine):
-#   ▸ currentTask  (dim; greyed + "(Nh ago)" once it ages past the stale hint)
-#   ⚠ blockers     (amber, one row each, capped with "+N more")
-#   → nextPlanned  (dim)
-$HELM_FRESH_HOURS = 24   # hide entirely once older than this
-$STALE_HINT_HOURS = 4    # past this, grey the task row + append an age hint
-$MAX_BLOCKER_ROWS = 3    # cap blocker rows; overflow collapses to "+N more"
-$grey = "${E}[38;5;240m" # extra-recessed tone for a stale task row
-$status_rows = @()
-$cwd = if ($ctx_data -and $ctx_data.workspace -and $ctx_data.workspace.current_dir) {
-    [string]$ctx_data.workspace.current_dir
-} elseif ($ctx_data -and $ctx_data.cwd) { [string]$ctx_data.cwd } else { $null }
+# --- Time since the session started ---
+$elapsed_min = $null
+$dur_ms = Get-Prop (Get-Prop $d 'cost') 'total_duration_ms'
+if ($null -ne $dur_ms) {
+    $elapsed_min = [int][Math]::Floor([double]$dur_ms / 60000)
+} else {
+    $sid = [string](Get-Prop $d 'session_id')
+    $state_file = "$HOME\.claude\telemetry\state-$sid.json"
+    if ($sid -and (Test-Path $state_file)) {
+        try {
+            $started = (Get-Content $state_file -Raw | ConvertFrom-Json -ErrorAction Stop).started_at
+            if ($started) { $elapsed_min = [int][Math]::Floor(([DateTime]::Now - [DateTime]::Parse($started)).TotalMinutes) }
+        } catch { }
+    }
+}
+if ($null -ne $elapsed_min) {
+    $t = if ($elapsed_min -ge 60) { '{0}h{1:00}m' -f [Math]::Floor($elapsed_min / 60), ($elapsed_min % 60) } else { "${elapsed_min}m" }
+    $parts += "${dim}${t}${reset}"
+}
 
+# --- Context, as a share of the session's auto-compact window ---
+$used = Get-Prop (Get-Prop $d 'context_window') 'used_percentage'
+if ($null -ne $used) {
+    $ctx = [int][Math]::Round([double]$used)
+    $col = if ($ctx -ge $CTX_ALERT_PCT) { $red } elseif ($ctx -ge $CTX_WARN_PCT) { $yellow } else { $dim }
+    $parts += "${col}ctx ${ctx}%${reset}"
+}
+
+# --- Retrospective due (red, only when due) ---
+$cum_file = "$HOME\.claude\telemetry\cumulative.json"
+if (Test-Path $cum_file) {
+    try {
+        $cum = Get-Content $cum_file -Raw | ConvertFrom-Json -ErrorAction Stop
+        if (([int]$cum.sessions_since_review) -ge 3 -and ([int]$cum.total_score) -ge 6) { $parts += "${red}!retro${reset}" }
+    } catch { }
+}
+
+Write-Host ($parts -join $sep)
+
+# --- Blockers (amber, one row each): from the working folder's helm-status.json ---
+$cwd = [string](Get-Prop (Get-Prop $d 'workspace') 'current_dir')
+if (-not $cwd) { $cwd = [string](Get-Prop $d 'cwd') }
 if ($cwd) {
     $helm_file = Join-Path $cwd 'helm-status.json'
     if (Test-Path $helm_file) {
-        # try/catch: the file may be mid-write by an agent — a partial read just skips this tick.
+        # The file may be mid-write by an agent: a partial read skips this tick.
         $helm = try { Get-Content $helm_file -Raw | ConvertFrom-Json -ErrorAction Stop } catch { $null }
-        if ($helm) {
-            $age_h = $null
-            if ($helm.updatedAt) {
-                try { $age_h = ([DateTime]::UtcNow - [DateTimeOffset]::Parse([string]$helm.updatedAt).UtcDateTime).TotalHours } catch { $age_h = $null }
+        $fresh = $true
+        if ($helm -and $helm.updatedAt) {
+            try { $fresh = ([DateTime]::UtcNow - [DateTimeOffset]::Parse([string]$helm.updatedAt).UtcDateTime).TotalHours -lt $HELM_FRESH_HOURS } catch { }
+        }
+        if ($helm -and $fresh) {
+            $cols = 100
+            if ($env:COLUMNS) { $tmp = 0; if ([int]::TryParse($env:COLUMNS, [ref]$tmp)) { $cols = $tmp } }
+            $max = [Math]::Max(20, $cols - 4)
+            $blk = @($helm.blockers | Where-Object { $_ })
+            $show = [Math]::Min($blk.Count, $MAX_BLOCKER_ROWS)
+            for ($i = 0; $i -lt $show; $i++) {
+                $s = ([string]$blk[$i]) -replace '\s+', ' '
+                if ($s.Length -gt $max) { $s = $s.Substring(0, $max - 1) + [char]0x2026 }
+                Write-Host ("${yellow}" + [char]0x26A0 + " ${s}${reset}")
             }
-            $fresh = ($null -eq $age_h) -or ($age_h -lt $HELM_FRESH_HOURS)
-            if ($fresh) {
-                # Size each row to the terminal width (Claude Code sets $env:COLUMNS) so it never wraps.
-                $cols = 100
-                if ($env:COLUMNS) { $tmp = 0; if ([int]::TryParse($env:COLUMNS, [ref]$tmp)) { $cols = $tmp } }
-                $max = [Math]::Max(20, $cols - 4)
-                $Fit = { param($s) $s = ([string]$s) -replace '\s+', ' '
-                         if ($s.Length -gt $max) { $s.Substring(0, $max - 1) + [char]0x2026 } else { $s } }
-
-                # Stale hint: grey the task row + append "(Nh ago)" once it ages past the threshold.
-                $aging = ($null -ne $age_h) -and ($age_h -ge $STALE_HINT_HOURS)
-                $task_col = if ($aging) { $grey } else { $dim }
-                $age_sfx  = ''
-                if ($aging) {
-                    $ah = if ($age_h -lt 24) { '{0}h' -f [int]$age_h } else { '{0}d' -f [int]($age_h / 24) }
-                    $age_sfx = " ${grey}(${ah} ago)${reset}"
-                }
-
-                if ($helm.currentTask) {
-                    $status_rows += "${task_col}" + [char]0x25B8 + ' ' + (& $Fit $helm.currentTask) + "${reset}" + $age_sfx
-                }
-                # Blockers (amber) — one row each, capped; overflow collapses to "+N more".
-                $blk = @($helm.blockers | Where-Object { $_ })
-                if ($blk.Count -gt 0) {
-                    $show = [Math]::Min($blk.Count, $MAX_BLOCKER_ROWS)
-                    for ($i = 0; $i -lt $show; $i++) {
-                        $status_rows += "${yellow}" + [char]0x26A0 + ' ' + (& $Fit $blk[$i]) + "${reset}"
-                    }
-                    if ($blk.Count -gt $show) {
-                        $status_rows += "${yellow}" + [char]0x26A0 + ' +' + ($blk.Count - $show) + " more${reset}"
-                    }
-                }
-                # Next planned (dim, distinct → marker).
-                if ($helm.nextPlanned) {
-                    $status_rows += "${dim}" + [char]0x2192 + ' ' + (& $Fit $helm.nextPlanned) + "${reset}"
-                }
-            }
+            if ($blk.Count -gt $show) { Write-Host ("${yellow}" + [char]0x26A0 + ' +' + ($blk.Count - $show) + " more${reset}") }
         }
     }
 }
-
-Write-Host "${model_str}${retro_pfx}${p_str}${friction_str}${meta}${runtime_str}${spinner}"
-foreach ($row in $status_rows) { Write-Host $row }
