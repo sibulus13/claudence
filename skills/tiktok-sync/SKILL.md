@@ -1,6 +1,6 @@
 ---
 name: tiktok-sync
-description: Post-review playbook for @chase.ride. For each reel in the Notion Motorcycle Content Bank that is "In progress" and was posted at least 24 h ago, match it to the TikTok post, write its metrics (views/likes/comments/saves/shares, watch time, % watched full, new followers), the per-second retention curve and the views-by-hour curve into the row, score it against the account's own history, and propose 3 simple tests for the next posts. Runs on a schedule (daily 21:30 PT) or by hand. Triggers "/tiktok-sync", "sync my reel metrics", "review my latest reel", "has my reel been posted".
+description: Post-review playbook for @chase.ride. For each reel in the Notion Motorcycle Content Bank that is "In progress" and was posted at least 48 h ago, match it to the TikTok post, write its metrics (views/likes/comments/saves/shares, watch time, % watched full, new followers), the per-second retention curve and the views-by-hour curve into the row, score it against the account's own history, and propose 3 simple tests for the next posts. Runs on a schedule (daily 21:30 PT) or by hand. Triggers "/tiktok-sync", "sync my reel metrics", "review my latest reel", "has my reel been posted".
 ---
 
 # tiktok-sync: post-review playbook
@@ -9,7 +9,7 @@ Procedure source of truth for reading TikTok without the API: `D:/repo/SaaS/nuwa
 
 ```mermaid
 flowchart TD
-  Q["Notion: In progress rows<br/>posted 24h+ ago"] --> M{"Match to a post"}
+  Q["Notion: In progress rows<br/>posted 48h+ ago"] --> M{"Match to a post"}
   M -->|no match| N["Report 'not posted yet'<br/>(flag overdue)"]
   M -->|match| S["Stats + Studio metrics"]
   S --> C["Curves: retention per second<br/>+ views per hour"]
@@ -29,7 +29,7 @@ flowchart TD
 
 ## Steps
 0. **Clock.** Get now once, in UTC, from `python -c "from datetime import datetime,timezone;print(datetime.now(timezone.utc).isoformat())"`. Every age check and every "Stats updated" value uses it; never read the local wall clock as UTC (a 2026-10-16 run flagged a valid 06:50Z value as "in the future" that way).
-1. **Rows.** SQL: `Status = 'In progress'` and `date:Upload Time:start` at least 24 h ago (Studio's retention needs ~24 h). Also take rows that are `Done` with `Stats updated` less than 7 days after their upload and upload at least 7 days ago: they get one final metrics refresh (steps 4–6 only, no proposals).
+1. **Rows.** SQL: `Status = 'In progress'` and `date:Upload Time:start` at least 48 h ago (owner 2026-12-06; Studio's retention needs ~24 h, so 48 h is safe). Also take rows that are `Done` with `Stats updated` less than 7 days after their upload and upload at least 7 days ago: they get one final metrics refresh (steps 4–6 only, no proposals).
 2. **Posts.** One new tab in the owner's Chrome. Open `https://www.tiktok.com/@chase.ride`; the grid links give id + caption. The first two tiles are usually **pinned**, not newest.
 3. **Match.** TikTok ID equal, or (no ID set) the post's publish time within ±3 days of the planned Upload Time and either the hook text in the caption or it being the only candidate. The Notion `Name` is the on-screen hook and often shares no words with the caption; an exact publish-time match (Studio Posts list) is the strongest evidence. Ambiguous → by hand: ask; scheduled: skip the row and report it.
 4. **Stats.**
