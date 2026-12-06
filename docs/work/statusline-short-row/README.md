@@ -44,9 +44,9 @@ stateDiagram-v2
 
 | AC | Traces | Given / when | Pass when | Fail when | Test |
 |---|---|---|---|---|---|
-| AC-1 | Purpose | stdin with a session name, Fable 5.2, effort high, 134 minutes, 45% of the window used | the row reads `prio · FB5.2 H · 2h14m · ctx 50%` | a part is missing, reordered or another part is added | `tests/test_statusline.py` |
+| AC-1 | Purpose | stdin with a session name, Fable 5.2, effort high, 134 minutes, 45% of the window used | the row reads `prio · FB5.2 H · 2h14m · ctx 45%` | a part is missing, reordered or another part is added | `tests/test_statusline.py` |
 | AC-2 | States | context under 70% of the limit | the row carries no yellow or red before or on the context value | a healthy value is coloured | `tests/test_statusline.py` |
-| AC-3 | States | 65% and 85% of the window used | the context value is yellow at 72% and red at 94% | either is dim | `tests/test_statusline.py` |
+| AC-3 | States | 72% and 94% used | the context value is yellow at 72% and red at 94% | either is dim | `tests/test_statusline.py` |
 | AC-4 | Purpose | stdin that is not JSON | exit 0, nothing on stderr, no context value | an error reaches the bar | `tests/test_statusline.py` |
 
 ## Outcomes
@@ -63,12 +63,12 @@ stateDiagram-v2
 | arrival channel | L1 | Claude Code is the only caller | - |
 | performance or cost | L2 | One PowerShell start per refresh, as before, with fewer file reads | - |
 | security | L1 | No secrets read or written | - |
-| data and compatibility | L3 | Colour appears only at the thresholds | AC-2, AC-3 |
+| data and compatibility | L3 | Colour appears only at the thresholds | AC-3 |
 | operability | L2 | The header comment of the script documents the layout and colours | - |
 
 ## Assumptions
 
 | Assumption | Observed | If violated |
 |---|---|---|
-| Auto-compact starts near 90% of the context window | not reported on stdin; `autoCompactWindow` is `auto` in `settings.json` | the percentage is off by a few points; set `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` or change `$AUTOCOMPACT_PCT` |
-| stdin carries `session_name` and `cost.total_duration_ms` | not captured live on 2026-12-06 | the name is left out; uptime falls back to the session's telemetry state file |
+| `context_window.used_percentage` is measured against the session's auto-compact window, not the model's full window | live stdin 2026-12-06: 156,831 tokens, `context_window_size` 1,000,000, `used_percentage` 39 (a 400k limit) | flag: the value under-reads; compute it from `total_input_tokens` over the configured window instead |
+| stdin carries `session_name` and `cost.total_duration_ms` | live stdin 2026-12-06, Claude Code 2.1.337 | keep: the name is left out; uptime falls back to the session's telemetry state file |
