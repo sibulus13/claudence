@@ -26,6 +26,8 @@ Keep in full, outside the budget: errors, failing tests, security warnings, conf
 
 Every overview or context doc created or rewritten this turn (a map, index, spec, report, plan, skill or standard) gets its own 📄 line with its absolute path, outside the budget, so the owner can review it (owner 2026-11-07).
 
+Every resource put in front of the owner for review (a Notion page or view, a pull request, an artifact, a web page, a local doc) gets its own 📄 line with a link the owner can open: the full URL for anything online, the absolute path for a local file. Naming it without the link is a miss (owner 2026-12-06).
+
 ## Cut the fluff
 - No restating the request, no narrating the process ("I checked", "I read", "Let me"), no preamble or sign-off.
 - No empty sections or placeholders ("nothing", "n/a"): leave the line out.
