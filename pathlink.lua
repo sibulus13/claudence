@@ -90,19 +90,28 @@ function M.wrap_joins(lines, uri)
   for i, line in ipairs(lines) do
     local row = line:gsub('%s+$', '')
     local next_word = lines[i + 1] and lines[i + 1]:match('^%s*(%S+)')
-    if next_word and row:sub(-#uri) == uri then
+    -- The hyperlink rule may underline only part of a half (".claude" reads as a
+    -- file extension, so "C:/Users/x/.claude" is all it matches of a longer cut
+    -- path), so the clicked text is looked for inside the row's last or first
+    -- word and the rest of that word comes along.
+    local last_word = row:match('(%S+)$')
+    local at = last_word and last_word:find(uri, 1, true)
+    if next_word and at then
+      local head = last_word:sub(at)
       local indent = #lines[i + 1]:match('^%s*')
       local alone = row:match('^%s*(.*)$') == uri  -- the half is the only thing on its row
-      out[#out + 1] = { joined = uri .. next_word, line = row, dir = 'forward', indent = indent, alone = alone }
+      out[#out + 1] = { joined = head .. next_word, line = row, dir = 'forward', indent = indent, alone = alone }
       local bare = next_word:gsub('[%).,;:]+$', '')
       if bare ~= next_word and bare ~= '' then
-        out[#out + 1] = { joined = uri .. bare, line = row, dir = 'forward', indent = indent, alone = alone }
+        out[#out + 1] = { joined = head .. bare, line = row, dir = 'forward', indent = indent, alone = alone }
       end
     end
     local prev = lines[i - 1] and lines[i - 1]:gsub('%s+$', '')
     local prev_word = prev and prev:match('(%S+)$')
-    if prev_word and line:match('^%s*(.*)$'):sub(1, #uri) == uri then
-      out[#out + 1] = { joined = prev_word .. uri, line = prev, dir = 'backward' }
+    local first_word = line:match('^%s*(%S+)')
+    local _, to = (first_word or ''):find(uri, 1, true)
+    if prev_word and to then
+      out[#out + 1] = { joined = prev_word .. first_word:sub(1, to), line = prev, dir = 'backward' }
     end
   end
   return out

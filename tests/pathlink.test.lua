@@ -102,6 +102,16 @@ do
   check('wrap_joins no match -> empty', #PL.wrap_joins(lines, 'nothing.md') == 0)
   check('wrap_joins mid-row fragment -> empty', #PL.wrap_joins({ 'a foo.md b', 'c' }, 'foo.md') == 0)
   check('wrap_joins nil lines -> empty', #PL.wrap_joins(nil, 'foo.md') == 0)
+  -- wrapped-links/AC-1: the hyperlink rule underlined only part of each half (owner report 2026-12-07:
+  -- "C:/Users/x/.claude" on the first row because ".claude" reads as an extension, "README.md" on the second)
+  local part = { '  📄 C:/Users/x/.claude/docs/work/wrapped-', '  links/README.md (pushed)' }
+  local whole = 'C:/Users/x/.claude/docs/work/wrapped-links/README.md'
+  local head = PL.wrap_joins(part, 'C:/Users/x/.claude')
+  check('wrap_joins forward from a prefix of the row\'s last word', head[1] and head[1].joined == whole,
+    head[1] and head[1].joined)
+  local tail = PL.wrap_joins(part, 'README.md')
+  check('wrap_joins backward from a suffix of the row\'s first word', tail[1] and tail[1].joined == whole,
+    tail[1] and tail[1].joined)
 end
 
 -- web_join_trusted (wrapped-links/AC-4): a web join opens only when the link could not fit on one row

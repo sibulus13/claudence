@@ -48,7 +48,7 @@ stateDiagram-v2
 
 | AC | Traces | Given / when | Pass when | Fail when | Test |
 |---|---|---|---|---|---|
-| AC-1 | Purpose | rows where a file path continues on the next row; the second half is clicked | the candidate is the previous row's last word plus the clicked half | the join is missing or takes more than one word | `tests/pathlink.test.lua` |
+| AC-1 | Purpose | rows where a file path continues on the next row; the second half is clicked, or only part of either half is underlined (a prefix of the first row's last word such as `C:/Users/x/.claude`, where `.claude` reads as an extension, or a suffix of the second row's first word such as `README.md`) | the candidate is the previous row's last word plus the next row's first word up to the end of the clicked text | the join is missing or takes more than one word | `tests/pathlink.test.lua` |
 | AC-2 | Purpose | rows where a web address ends its row; that half is clicked | the candidate is the clicked half plus the next row's first word, with and without trailing punctuation, and carries the broken row | a join is missing or the row is not returned | `tests/pathlink.test.lua` |
 | AC-4 | States | a web link ends a full-width row of prose, or is followed by a new paragraph, or its row is short, or it is longer than one row and alone on a full-width row | only the last case is trusted as a join | a complete link gets the next row's first word appended | `tests/pathlink.test.lua` |
 | AC-5 | States | a link alone on an indented full-width row whose join with a short unindented next word still fits on one row; and a pane narrower in content than its column count | no join in either case | a join is trusted | `tests/pathlink.test.lua` |
