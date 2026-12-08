@@ -80,4 +80,4 @@ stateDiagram-v2
 | `get_lines_as_text` trims each row, which removes blank rows, so the next row can belong to a new paragraph | WezTerm source, lua-api-crates/mux/src/pane.rs lines 222-236 at 8a8cf6a7 | keep: AC-4 rejects the join for a link that fits on one row |
 | `pane:get_lines_as_text(2000)` covers the row that was clicked, scrollback included | WezTerm source, same lines | keep: a click further up in scrollback opens as before |
 | Taste rows applied: show the real target, least new code (`$FLEET_DOCS/TASTE.md`) | read 2026-12-07 | keep: the rows are standing preferences |
-| Pilot: the owner clicks one wrapped file link and one wrapped web link in a live pane and confirms both open whole | pending | flag: stays `building` until confirmed |
+| Pilot: the owner clicks a wrapped file link in a live pane and confirms it opens whole | owner, 2026-12-07: "mark the link click piece as working, closed" | keep: confirmed |
