@@ -239,7 +239,13 @@ local REPO_ALIASES = {
   ['saas/cashcow']        = 'Tarive',        -- legacy folder name; product rebranded to Tarive (web app)
   ['finance/crucible']    = 'Crucible',      -- algo-trading paper-gate project (#37); moved from Stock/Research 2026
   ['life/second-brain']   = 'Cortex',        -- #31 second brain + Helm dashboard; product name = Cortex
+  ['.']                   = 'Repo',          -- ROOT_TAB: a second tab on the repo root, beside the Nexus home tab
 }
+
+-- Identity (title) of a repo-root tab opened from Alt+O. The home tab keeps the
+-- title 'Nexus'; a second root tab needs its own, or the two would share one
+-- saved layout. Must match its REPO_ALIASES key above.
+local ROOT_TAB = '.'
 
 -- Projects that are NOT their own git repo — they live inside a parent repo, or
 -- sit behind a discover_repos() prune — but are still first-class tabs.
@@ -703,7 +709,7 @@ end
 -- by now); REPO_DIR itself is declared further down, out of lexical scope here.
 local function tab_dir(title)
   if title == '' then return nil end
-  if title == 'Nexus' then return REPO_DIR_NORM end
+  if title == 'Nexus' or title == ROOT_TAB then return REPO_DIR_NORM end
   local dir = REPO_DIR_NORM .. '/' .. title
   if pcall(wezterm.read_dir, dir) then return dir end
   return nil
@@ -972,7 +978,9 @@ wezterm.on('gui-startup', function(cmd)
   local active_tab_ref = nil
   for _, title in ipairs(session.tabs) do
     if title ~= 'Nexus' and not title:match('^~/') then
-      local tab = make_tab(window, title, REPO_DIR .. '/' .. title)
+      -- ROOT_TAB restores in the root itself: a trailing '/.' would change
+      -- Claude's project slug and its sessions would not resume.
+      local tab = make_tab(window, title, title == ROOT_TAB and REPO_DIR or REPO_DIR .. '/' .. title)
       if tab and title == session.activeTab then
         active_tab_ref = tab
       end
@@ -1072,6 +1080,8 @@ local function discover_repos()
       table.insert(repos, { path = line, rel = rel, ws = path_to_ws_name(rel) })
     end
   end
+  -- The repo root itself, so it can be opened as a tab beside the Nexus home tab.
+  table.insert(repos, { path = REPO_DIR_BS, rel = ROOT_TAB, ws = 'repo' })
   return repos
 end
 
@@ -1216,15 +1226,15 @@ config.keys = {
         fuzzy   = true,
         action  = wezterm.action_callback(function(w, p, id, label)
           if not id then return end
+          -- By id first: the repo root (ROOT_TAB) is not UNDER the root, so the
+          -- extras test below would otherwise claim it.
+          local r = by_id[id]
+          if r then launch_repo(w, p, r); return end
           -- Extras (outside the repo root) open directly; no recent tracking needed.
           if not rel_under_repo(id) then
             local title = label:match('^~%s+(.+)$') or label
             make_tab(w:mux_window(), title, id)
-            return
           end
-          local r = by_id[id]
-          if not r then return end
-          launch_repo(w, p, r)
         end),
       }, pane)
     end) },

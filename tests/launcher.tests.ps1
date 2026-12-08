@@ -70,6 +70,10 @@ BeforeAll {
         $o | Sort-Object -Unique | ForEach-Object {
             if ($_.Length -gt $r.Length) { ($_.Substring($r.Length + 1)) -replace '\\', '/' }
         }
+        # The repo root itself: discover_repos appends it under ROOT_TAB.
+        if (-not $WalkOnly -and $script:Src -match 'rel = ROOT_TAB') {
+            [regex]::Match($script:Src, "local ROOT_TAB\s*=\s*'([^']+)'").Groups[1].Value
+        }
     }
 
     $script:Rels = @(Get-LauncherRels)
@@ -130,6 +134,25 @@ Describe 'Alt+O launcher: REPO_ALIASES' {
 
     It 'renders the product name alongside the path in the launcher label' {
         $script:Src | Should -Match "alias and \(alias \.\."
+    }
+}
+
+Describe 'Alt+O launcher: the repo root (terminal-root-tab)' {
+    It 'lists the repo root itself as a second root tab (terminal-root-tab/AC-1)' {
+        $script:Rels | Should -Contain '.'
+    }
+
+    It 'opens a picked repo by its id before the outside-the-root branch (terminal-root-tab/AC-1)' {
+        # The root is not UNDER the root, so the extras branch would claim it.
+        $byId = $script:Src.IndexOf('local r = by_id[id]')
+        $byId | Should -BeGreaterThan 0
+        $byId | Should -BeLessThan $script:Src.IndexOf('if not rel_under_repo(id) then')
+    }
+
+    It 'saves and restores the root tab in the root, never in root/. (terminal-root-tab/AC-2)' {
+        # A trailing /. changes Claude's project slug, so --resume would miss.
+        $script:Src | Should -Match "title == 'Nexus' or title == ROOT_TAB"
+        $script:Src | Should -Match 'title == ROOT_TAB and REPO_DIR or'
     }
 }
 

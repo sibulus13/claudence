@@ -45,7 +45,8 @@ if ($age -gt 90) { "LIVE FAIL | session.json is $age s old; the 30 s autosave is
 
 foreach ($tab in ($panes | Group-Object tab_id)) {
   $title = $tab.Group[0].tab_title
-  $dir   = if ($title -eq 'Nexus') { $root } else { "$root/$title" }
+  # terminal-root-tab/AC-2: '.' is ROOT_TAB (a second tab on the repo root); "$root/." would miss Claude's project slug.
+  $dir   = if ($title -eq 'Nexus' -or $title -eq '.') { $root } else { "$root/$title" }
   if (-not $title -or -not (Test-Path -LiteralPath $dir -PathType Container)) { "LIVE | '$title' is not a repo tab; not restored by design"; continue }
 
   if ($session.tabs -notcontains $title) { "LIVE FAIL | tab '$title' is open but missing from session.json"; $failed = $true; continue }
