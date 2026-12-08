@@ -1495,17 +1495,60 @@ end
 -- OR bare-relative) goes to open-in-vscode.ps1, which picks the opener: code, text
 -- and markdown (and, for safety, scripts/executables) -> VS Code at its line; other
 -- types with a Windows default app (video, image, PDF) -> that app.
+local function file_exists(p)
+  local f = io.open(p, 'r')
+  if f then f:close(); return true end
+  return false
+end
+
+-- A link Claude Code broke over two rows: the clicked half joined with its other
+-- half (PL.wrap_joins), read from the pane's last WRAP_SCAN_ROWS rows.
+local WRAP_SCAN_ROWS = 2000
+local function wrapped_links(pane, uri)
+  local ok, text = pcall(function() return pane:get_lines_as_text(WRAP_SCAN_ROWS) end)
+  if not ok or not text then return {}, 0 end
+  local lines = {}
+  for line in (text .. '\n'):gmatch('(.-)\r?\n') do lines[#lines + 1] = line end
+  return PL.wrap_joins(lines, uri), pane:get_dimensions().cols
+end
+
+-- The whole path of a wrapped file link, when one of the joins is a real file.
+local function wrapped_file(pane, uri)
+  local joins = wrapped_links(pane, uri)
+  for i = #joins, 1, -1 do  -- bottom-most first: the row nearest the click, not an older look-alike
+    local c = joins[i]
+    if PL.classify(c.joined) == 'absolute' and file_exists((PL.split_suffix(c.joined))) then
+      return c.joined
+    end
+  end
+end
+
 wezterm.on('open-uri', function(_window, pane, uri)
   local kind = PL.classify(uri)
   if kind == 'other' then
+    -- A web link cut at the wrap width: open it joined with the next row's first
+    -- word, when PL.web_join_trusted says wrapping must have cut it.
+    -- shortcut: only the first two rows of a link are joined, upgrade when
+    -- Claude Code emits OSC 8 links.
+    local joins, cols = wrapped_links(pane, uri)
+    for i = #joins, 1, -1 do
+      local c = joins[i]
+      if PL.web_join_trusted(c, cols, wezterm.column_width) then
+        wezterm.open_with(c.joined)
+        return false
+      end
+    end
     return  -- not a local file reference → let WezTerm open it (browser, etc.)
   end
   if kind == 'absolute' then
     local target = uri:gsub('^file://', ''):gsub('^/([A-Za-z]:)', '%1')  -- file:///D:/x → D:/x
+    if not file_exists((PL.split_suffix(target))) then target = wrapped_file(pane, target) or target end
     open_in_vscode(target)
     return false
   end
   -- kind == 'relative'
+  local whole = wrapped_file(pane, uri)
+  if whole then open_in_vscode(whole); return false end
   local resolved = resolve_relative_ref(pane, uri)
   if resolved then open_in_vscode(resolved) end
   return false  -- handled either way; never let WezTerm try to open a bare relative string itself

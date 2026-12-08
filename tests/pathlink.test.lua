@@ -78,6 +78,59 @@ do
   check('pick_closest tie -> alphabetical', tie == 'D:/repo/a/x.md', tie)
 end
 
+-- wrap_joins: a link the terminal UI broke over two rows
+-- (wrapped-links/AC-1 backward join, wrapped-links/AC-2 forward join, wrapped-links/AC-3 no candidate)
+do
+  local lines = {
+    '  see D:/repo/area/app/docs/work/some-long-',
+    '  folder/the-doc.md (pushed)',
+    '  https://example.com/p/0123456789abcdef',
+    '  fedcba9876543210.',
+    'unrelated row',
+  }
+  local back = PL.wrap_joins(lines, 'folder/the-doc.md')
+  check('wrap_joins backward joins previous row tail',
+    back[1] and back[1].joined == 'D:/repo/area/app/docs/work/some-long-folder/the-doc.md',
+    back[1] and back[1].joined)
+  local fwd = PL.wrap_joins(lines, 'https://example.com/p/0123456789abcdef')
+  check('wrap_joins forward joins next row head', fwd[1] and fwd[1].joined ==
+    'https://example.com/p/0123456789abcdeffedcba9876543210.', fwd[1] and fwd[1].joined)
+  check('wrap_joins forward also offers punctuation-stripped join', fwd[2] and fwd[2].joined ==
+    'https://example.com/p/0123456789abcdeffedcba9876543210', fwd[2] and fwd[2].joined)
+  check('wrap_joins forward keeps the broken row for the width test',
+    fwd[1] and fwd[1].line == '  https://example.com/p/0123456789abcdef' and fwd[1].dir == 'forward')
+  check('wrap_joins no match -> empty', #PL.wrap_joins(lines, 'nothing.md') == 0)
+  check('wrap_joins mid-row fragment -> empty', #PL.wrap_joins({ 'a foo.md b', 'c' }, 'foo.md') == 0)
+  check('wrap_joins nil lines -> empty', #PL.wrap_joins(nil, 'foo.md') == 0)
+end
+
+-- web_join_trusted (wrapped-links/AC-4): a web join opens only when the link could not fit on one row
+do
+  local W = 40  -- the pane's column count
+  local function first(lines, uri) return PL.wrap_joins(lines, uri)[1] end
+  local one_short = first({ '  https://example.com/p/0123456789abcde', '  f0123456789 next' },
+    'https://example.com/p/0123456789abcde')
+  check('web_join_trusted: row one column short of the pane -> join', PL.web_join_trusted(one_short, W, string.len))
+  check('web_join_trusted: row two columns short of the pane -> no join', not PL.web_join_trusted(one_short, W + 1, string.len))
+  local cut = first({ '  https://example.com/p/0123456789abcdef0123', '  456789abcdef0123456789 next' },
+    'https://example.com/p/0123456789abcdef0123')
+  check('web_join_trusted: link longer than a row, cut at the width -> join', PL.web_join_trusted(cut, W, string.len))
+  local prose = first({ '  read the guide at https://example.com/aa', '  for the details.' }, 'https://example.com/aa')
+  check('web_join_trusted: complete link ending a full row -> no join', not PL.web_join_trusted(prose, W, string.len))
+  -- the row API drops blank rows, so the next paragraph arrives as the neighbouring row
+  local para = first({ '  x https://example.com/p/0123456789abcde', '  Next: reply' }, 'https://example.com/p/0123456789abcde')
+  check('web_join_trusted: link then a new paragraph -> no join', not PL.web_join_trusted(para, W, string.len))
+  local short = first({ '  https://example.com/a', '  bcdefghijklmnopqrstuvwxyz0123456789abcd' }, 'https://example.com/a')
+  check('web_join_trusted: row did not reach the width -> no join', not PL.web_join_trusted(short, W, string.len))
+  -- wrapped-links/AC-5: alone and at width, but the join still fits on the unindented next row
+  local fits = first({ '    https://example.com/p/0123456789abc', 'ab' }, 'https://example.com/p/0123456789abc')
+  check('web_join_trusted: join fits on the continuation row -> no join', not PL.web_join_trusted(fits, W, string.len))
+  -- wrapped-links/AC-5: a shell pane whose rows never reach its 80 columns
+  check('web_join_trusted: pane wider than its content -> no join', not PL.web_join_trusted(cut, 80, string.len))
+  local back = PL.wrap_joins({ '  see D:/x/long-', '  name.md' }, 'name.md')[1]
+  check('web_join_trusted: backward join -> no', not PL.web_join_trusted(back, W, string.len))
+end
+
 log[#log + 1] = ('---- %d passed, %d failed ----'):format(pass, fail)
 local f = io.open(OUT, 'w')
 if f then f:write(table.concat(log, '\n') .. '\n'); f:close() end

@@ -76,4 +76,52 @@ function M.pick_closest(hits)
   return best
 end
 
+-- A terminal UI (Claude Code) breaks a long link over two rows with a real line
+-- break, so each hyperlink rule only ever sees half of it. Given the pane's rows
+-- and the clicked half, returns the possible whole links, each as
+-- { joined, line, dir }: "forward" = the half ends its row and the next row's
+-- first word is appended; "backward" = the half starts its row and the previous
+-- row's last word is prepended. `line` is the row that was broken (the caller
+-- checks it reached the wrap width before trusting a join it cannot verify).
+-- A forward join is offered twice when the next word ends in punctuation.
+function M.wrap_joins(lines, uri)
+  local out = {}
+  if not lines or not uri or uri == '' then return out end
+  for i, line in ipairs(lines) do
+    local row = line:gsub('%s+$', '')
+    local next_word = lines[i + 1] and lines[i + 1]:match('^%s*(%S+)')
+    if next_word and row:sub(-#uri) == uri then
+      local indent = #lines[i + 1]:match('^%s*')
+      local alone = row:match('^%s*(.*)$') == uri  -- the half is the only thing on its row
+      out[#out + 1] = { joined = uri .. next_word, line = row, dir = 'forward', indent = indent, alone = alone }
+      local bare = next_word:gsub('[%).,;:]+$', '')
+      if bare ~= next_word and bare ~= '' then
+        out[#out + 1] = { joined = uri .. bare, line = row, dir = 'forward', indent = indent, alone = alone }
+      end
+    end
+    local prev = lines[i - 1] and lines[i - 1]:gsub('%s+$', '')
+    local prev_word = prev and prev:match('(%S+)$')
+    if prev_word and line:match('^%s*(.*)$'):sub(1, #uri) == uri then
+      out[#out + 1] = { joined = prev_word .. uri, line = prev, dir = 'backward' }
+    end
+  end
+  return out
+end
+
+-- Whether a forward join of a web link may be opened. A web link cannot be
+-- checked for existence, so the join is trusted only when wrapping must have cut
+-- it: the half sits alone on its row, that row reached the pane's column count
+-- `cols` (give or take one column), and the joined link is too wide to fit on the
+-- continuation row. Claude Code moves a word that fits onto the next row whole,
+-- so a link that fits was never cut; without these tests a complete link ending
+-- a full row of prose got the next row's first word glued on (WezTerm's row API
+-- also drops blank rows, so that next row can be a new paragraph).
+-- shortcut: a cut link that shares its first row with other words is not
+-- joined and opens cut, as before; a complete link that alone fills a row to
+-- within one column is joined wrongly. `width` measures a string in terminal columns.
+function M.web_join_trusted(c, cols, width)
+  if not c or not c.alone then return false end  -- only forward joins carry `alone`
+  return width(c.line) >= cols - 1 and width(c.joined) > cols - c.indent
+end
+
 return M
