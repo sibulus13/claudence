@@ -544,7 +544,7 @@ end
 
 -- ── Session persistence ───────────────────────────────────────────────────────
 local SESSION_PATH  = wezterm.home_dir .. '/.claude/session.json'
-local SESSION_MAX_H = 12
+local SESSION_MAX_H = 7 * 24   -- owner 2026-12-08: a restart after a night or a weekend still restores
 -- Command used to re-launch a detected Claude session on restore. --permission-mode
 -- auto starts it in Auto mode (the classifier-driven mode, distinct from acceptEdits)
 -- so restored agents don't sit in the normal ask-everything mode. Stored verbatim in
