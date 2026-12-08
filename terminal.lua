@@ -709,12 +709,22 @@ local function tab_dir(title)
   return nil
 end
 
+local _last_active_title = ''
+
 save_session = function(window)
   local cfg     = load_repos_cfg()
   local changed = false
   local parts   = {}
 
-  for _, tab in ipairs(window:mux_window():tabs()) do
+  -- Tabs of EVERY window, not only the one that fired the event: a second window
+  -- (WezTerm's own "Configuration Error" window, or a detached one) used to
+  -- overwrite the session with its own tab list, which is empty.
+  local tabs = {}
+  for _, mw in ipairs(wezterm.mux.all_windows()) do
+    for _, tab in ipairs(mw:tabs()) do tabs[#tabs + 1] = tab end
+  end
+
+  for _, tab in ipairs(tabs) do
     local title   = tab:get_title()
     local tab_cwd = tab_dir(title)
     if not tab_cwd then goto continue end
@@ -749,9 +759,11 @@ save_session = function(window)
   end
 
   -- Record which tab was active so restore can refocus it
-  local active_title = ''
+  -- A window with no restorable tab in front (the error window) keeps the last
+  -- restorable one instead of blanking it.
   local at = window:mux_window():active_tab()
-  if at then active_title = at:get_title():gsub('"', '\\"') end
+  if at and tab_dir(at:get_title()) then _last_active_title = at:get_title() end
+  local active_title = _last_active_title:gsub('"', '\\"')
 
   local f = io.open(SESSION_PATH, 'w')
   if f then
