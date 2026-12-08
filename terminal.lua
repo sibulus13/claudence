@@ -1508,23 +1508,26 @@ end
 local WRAP_SCAN_ROWS = 2000
 local function wrapped_links(pane, uri)
   local ok, text = pcall(function() return pane:get_lines_as_text(WRAP_SCAN_ROWS) end)
-  if not ok or not text then return {}, 0 end
+  if not ok or not text then return {}, 0, 0 end
   local lines = {}
   for line in (text .. '\n'):gmatch('(.-)\r?\n') do lines[#lines + 1] = line end
-  return PL.wrap_joins(lines, uri), pane:get_dimensions().cols
+  return PL.wrap_joins(lines, uri), pane:get_dimensions().cols, PL.occurrences(lines, uri)
 end
 
 -- The whole path of a wrapped file link: the joins that are real files, when
 -- they all name the same file (PL.sole). Two different files means the click
 -- could belong to either row, so nothing is joined.
+-- Second result: true when the clicked text is on screen exactly once, so the
+-- join certainly belongs to the click.
 local function wrapped_file(pane, uri)
   local real = {}
-  for _, c in ipairs((wrapped_links(pane, uri))) do
+  local joins, _, seen = wrapped_links(pane, uri)
+  for _, c in ipairs(joins) do
     if PL.classify(c.joined) == 'absolute' and file_exists((PL.split_suffix(c.joined))) then
       real[#real + 1] = c.joined
     end
   end
-  return PL.sole(real)
+  return PL.sole(real), seen == 1
 end
 
 wezterm.on('open-uri', function(_window, pane, uri)
@@ -1551,9 +1554,12 @@ wezterm.on('open-uri', function(_window, pane, uri)
     return false
   end
   -- kind == 'relative'
-  -- A file that exists at the pane's folder or a parent wins over a wrapped-link
-  -- join, so a bare README.md still opens the local one.
-  local resolved = resolve_relative_ref(pane, uri, true) or wrapped_file(pane, uri)
+  -- Order: a wrapped-link join when the clicked name is on screen only once (it
+  -- can only be that path's second half); else a file at the pane's folder, a
+  -- parent or ~/.claude (a bare README.md that is also printed elsewhere opens
+  -- the local one); else the join; else the fuzzy search.
+  local whole, certain = wrapped_file(pane, uri)
+  local resolved = (certain and whole) or resolve_relative_ref(pane, uri, true) or whole
     or resolve_relative_ref(pane, uri)
   if resolved then open_in_vscode(resolved) end
   return false  -- handled either way; never let WezTerm try to open a bare relative string itself

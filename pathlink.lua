@@ -146,4 +146,21 @@ function M.sole(list)
   return one
 end
 
+-- How many times `uri` appears in the pane's rows. A click does not say which
+-- row it came from; when the clicked text is on screen exactly once, that one
+-- place is the click, so a wrapped-link join found there is certain.
+function M.occurrences(lines, uri)
+  local n = 0
+  if not uri or uri == '' then return n end
+  for _, line in ipairs(lines or {}) do
+    local from = 1
+    while true do
+      local _, to = line:find(uri, from, true)
+      if not to then break end
+      n, from = n + 1, to + 1
+    end
+  end
+  return n
+end
+
 return M

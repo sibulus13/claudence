@@ -157,6 +157,17 @@ do
     seen['C:/Users/x/.claude/docs/work/one-item/README.md'] and seen['C:/Users/x/.claude/skills/two-skill/SKILL.md'])
 end
 
+-- occurrences (wrapped-links/AC-1): the clicked name on screen once means the wrapped path owns the click
+do
+  local once = { '  C:/Users/x/.claude/docs/work/wrapped-', '  links/README.md (pushed)' }
+  check('occurrences: only in the wrapped path -> 1', PL.occurrences(once, 'README.md') == 1)
+  local twice = { '  C:/Users/x/.claude/docs/work/wrapped-', '  links/README.md', '  Updated README.md and README.md' }
+  check('occurrences: also printed elsewhere -> 3', PL.occurrences(twice, 'README.md') == 3)
+  check('occurrences: absent or nil -> 0', PL.occurrences(once, 'nope.md') == 0 and PL.occurrences(nil, 'a') == 0
+    and PL.occurrences(once, '') == 0)
+  check('occurrences: pattern characters are literal', PL.occurrences({ 'a.md axmd' }, 'a.md') == 1)
+end
+
 log[#log + 1] = ('---- %d passed, %d failed ----'):format(pass, fail)
 local f = io.open(OUT, 'w')
 if f then f:write(table.concat(log, '\n') .. '\n'); f:close() end
