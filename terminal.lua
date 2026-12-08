@@ -1418,7 +1418,7 @@ table.insert(config.hyperlink_rules, {
 -- not just a fuzzy-match miss.
 local CLAUDE_DIR = wezterm.home_dir .. '/.claude'
 
-local function resolve_relative_ref(pane, ref)
+local function resolve_relative_ref(pane, ref, direct_only)
   local path_part, suffix = PL.split_suffix(ref)
   local cwd_obj = pane and pane:get_current_working_dir()
   local cwd = cwd_obj and cwd_obj.file_path
@@ -1438,6 +1438,8 @@ local function resolve_relative_ref(pane, ref)
   end
   local claude_candidate = CLAUDE_DIR .. '/' .. path_part
   if exists(claude_candidate) then return claude_candidate:gsub('\\', '/') .. suffix end
+
+  if direct_only then return nil end  -- the caller tries a wrapped-link join before the fuzzy search
 
   -- Bounded fuzzy filename search, tried against every plausible root in
   -- turn (the nearest git-repo ancestor of the pane's cwd, if any, and
@@ -1512,15 +1514,17 @@ local function wrapped_links(pane, uri)
   return PL.wrap_joins(lines, uri), pane:get_dimensions().cols
 end
 
--- The whole path of a wrapped file link, when one of the joins is a real file.
+-- The whole path of a wrapped file link: the joins that are real files, when
+-- they all name the same file (PL.sole). Two different files means the click
+-- could belong to either row, so nothing is joined.
 local function wrapped_file(pane, uri)
-  local joins = wrapped_links(pane, uri)
-  for i = #joins, 1, -1 do  -- bottom-most first: the row nearest the click, not an older look-alike
-    local c = joins[i]
+  local real = {}
+  for _, c in ipairs((wrapped_links(pane, uri))) do
     if PL.classify(c.joined) == 'absolute' and file_exists((PL.split_suffix(c.joined))) then
-      return c.joined
+      real[#real + 1] = c.joined
     end
   end
+  return PL.sole(real)
 end
 
 wezterm.on('open-uri', function(_window, pane, uri)
@@ -1547,9 +1551,10 @@ wezterm.on('open-uri', function(_window, pane, uri)
     return false
   end
   -- kind == 'relative'
-  local whole = wrapped_file(pane, uri)
-  if whole then open_in_vscode(whole); return false end
-  local resolved = resolve_relative_ref(pane, uri)
+  -- A file that exists at the pane's folder or a parent wins over a wrapped-link
+  -- join, so a bare README.md still opens the local one.
+  local resolved = resolve_relative_ref(pane, uri, true) or wrapped_file(pane, uri)
+    or resolve_relative_ref(pane, uri)
   if resolved then open_in_vscode(resolved) end
   return false  -- handled either way; never let WezTerm try to open a bare relative string itself
 end)

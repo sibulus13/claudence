@@ -133,4 +133,17 @@ function M.web_join_trusted(c, cols, width)
   return width(c.line) >= cols - 1 and width(c.joined) > cols - c.indent
 end
 
+-- The one value in `list`, or nil when it is empty or holds two different
+-- values. A click does not say which row it came from, so a wrapped-link join
+-- is opened only when every row that could explain the click names the same
+-- file; two candidates means the click is ambiguous and nothing is joined.
+function M.sole(list)
+  local one
+  for _, v in ipairs(list or {}) do
+    if one and v ~= one then return nil end
+    one = v
+  end
+  return one
+end
+
 return M

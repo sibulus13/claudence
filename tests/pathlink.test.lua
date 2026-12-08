@@ -141,6 +141,22 @@ do
   check('web_join_trusted: backward join -> no', not PL.web_join_trusted(back, W, string.len))
 end
 
+-- sole (wrapped-links/AC-1): a join opens only when every candidate names one file
+do
+  check('sole: one value', PL.sole({ 'D:/a.md' }) == 'D:/a.md')
+  check('sole: the same value twice', PL.sole({ 'D:/a.md', 'D:/a.md' }) == 'D:/a.md')
+  check('sole: two different files -> nil', PL.sole({ 'D:/a.md', 'D:/b.md' }) == nil)
+  check('sole: empty -> nil', PL.sole({}) == nil and PL.sole(nil) == nil)
+  -- two wrapped paths share the clicked start: both are offered, so the caller's sole() refuses to guess
+  local rows = { '  C:/Users/x/.claude/docs/work/one-', '  item/README.md', '  C:/Users/x/.claude/skills/two-',
+    '  skill/SKILL.md' }
+  local joins = PL.wrap_joins(rows, 'C:/Users/x/.claude')
+  local seen = {}
+  for _, c in ipairs(joins) do seen[c.joined] = true end
+  check('wrap_joins: a shared start yields both wrapped paths',
+    seen['C:/Users/x/.claude/docs/work/one-item/README.md'] and seen['C:/Users/x/.claude/skills/two-skill/SKILL.md'])
+end
+
 log[#log + 1] = ('---- %d passed, %d failed ----'):format(pass, fail)
 local f = io.open(OUT, 'w')
 if f then f:write(table.concat(log, '\n') .. '\n'); f:close() end

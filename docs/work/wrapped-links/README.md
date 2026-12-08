@@ -80,4 +80,12 @@ stateDiagram-v2
 | `get_lines_as_text` trims each row, which removes blank rows, so the next row can belong to a new paragraph | WezTerm source, lua-api-crates/mux/src/pane.rs lines 222-236 at 8a8cf6a7 | keep: AC-4 rejects the join for a link that fits on one row |
 | `pane:get_lines_as_text(2000)` covers the row that was clicked, scrollback included | WezTerm source, same lines | keep: a click further up in scrollback opens as before |
 | Taste rows applied: show the real target, least new code (`$FLEET_DOCS/TASTE.md`) | read 2026-12-07 | keep: the rows are standing preferences |
-| Pilot: the owner clicks a wrapped file link in a live pane and confirms it opens whole | owner, 2026-12-07: "mark the link click piece as working, closed" | keep: confirmed |
+| Pilot: the owner clicks a wrapped file link in a live pane and confirms it opens whole | owner, 2026-12-07: "mark the link click piece as working, closed" | keep: confirmed for a file link; a wrapped web link was not piloted and rests on AC-4 and AC-5 only |
+
+## Build amendments
+
+| Stage | Change or discovery | Why (what exposed it) | Test |
+|---|---|---|---|
+| qa | AC-1 widened after the lock: the clicked text is looked for inside the row's last or first word | owner report 2026-12-07: only `C:/Users/x/.claude` and `README.md` were underlined on a wrapped path, and the first click opened the folder | tests/pathlink.test.lua (wrap_joins forward from a prefix, backward from a suffix) |
+| qa | a join opens only when every real-file candidate names the same file, and a relative click tries the pane's folder and its parents first | code review 2026-12-07: a click does not say which row it came from, so a bare `README.md` click opened an older wrapped path's README | tests/pathlink.test.lua (sole, shared start yields both wrapped paths) |
+| qa | Claude Code's full-screen view gives WezTerm no scrollback, so only the rows on screen are scanned | `wezterm cli get-text` on the live pane 2026-12-07 | none: observation |
