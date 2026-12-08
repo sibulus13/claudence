@@ -13,6 +13,10 @@ local A = dofile(wezterm.home_dir .. '/.claude/attention.lua')
 -- logic lives in this module.
 local PL = dofile(wezterm.home_dir .. '/.claude/pathlink.lua')
 
+-- Pure tab-layout logic: pane rectangles -> saved split tree -> restored panes
+-- (unit-tested in tests/layout.test.lua). Same split as A and PL above.
+local L = dofile(wezterm.home_dir .. '/.claude/layout.lua')
+
 -- Auto-reload on file save — no Ctrl+Shift+R needed after edits.
 -- WezTerm watches the resolved symlink target, so saving terminal.lua
 -- in ~/.claude/ triggers the reload directly.
@@ -26,6 +30,7 @@ if wezterm.add_to_config_reload_watch_list then
   -- stale-config trap this comment already flags for attention.lua).
   wezterm.add_to_config_reload_watch_list(wezterm.home_dir .. '/.claude/attention.lua')
   wezterm.add_to_config_reload_watch_list(wezterm.home_dir .. '/.claude/pathlink.lua')
+  wezterm.add_to_config_reload_watch_list(wezterm.home_dir .. '/.claude/layout.lua')
 end
 
 -- ── Appearance ────────────────────────────────────────────────────────────────
@@ -571,7 +576,7 @@ local function transcript_exists(sid, cwd)
   return true
 end
 -- `expect_cwd` is the repo dir this binding is about to be attributed to; the
--- binding is rejected unless the file was written for that same directory.
+-- binding is rejected unless Claude holds that conversation under that directory.
 local function pane_session_id(pane, expect_cwd)
   local ok, pid = pcall(function() return pane:pane_id() end)
   if not ok or not pid then return nil end
@@ -586,10 +591,12 @@ local function pane_session_id(pane, expect_cwd)
   -- an earlier run (the hook's own reap only expires files after 7 days — an
   -- eternity next to a restart). Claude scopes conversations per project dir, so
   -- resuming such an id here dies with "No conversation found with session ID"
-  -- and the pane drops to a bare prompt. The recorded cwd is the guard: trust the
-  -- binding only when it names the directory we are about to open. On a mismatch
-  -- return nil, and the caller falls back to --continue (this cwd's most recent).
-  if expect_cwd and norm_path(data.cwd or '') ~= norm_path(expect_cwd) then return nil end
+  -- and the pane drops to a bare prompt. The transcript check below is the guard:
+  -- a leftover id has no transcript under THIS directory, so it returns nil and the
+  -- caller falls back to --continue (this cwd's most recent). The recorded cwd is
+  -- not compared: the hook reports the session's CURRENT directory, which drifts
+  -- from the launch directory as soon as the agent works in a subfolder, and that
+  -- comparison then rejected the binding of every such live session.
   local sid = data.session
   -- Only trust a UUID-shaped id (guards against a malformed file injecting shell
   -- text — the id is interpolated into the launch command).
@@ -628,14 +635,15 @@ local function quote_arg(a)
 end
 
 -- The command to relaunch in a pane on restore, or nil if the pane holds an
--- idle shell / a transient command not worth resuming. Claude keeps its proven
--- name-based detection (its foreground name contains "claude" throughout the
--- session, even while shelling out mid-tool); other whitelisted programs are
--- reconstructed verbatim from argv. Wrapped in pcall so an unsupported build or
--- a dead pane degrades to "no command" instead of breaking the whole config.
+-- idle shell / a transient command not worth resuming. Claude is detected by
+-- title-or-process (A.claude_state, the same test that colours the tab): the
+-- process name alone reads powershell/bash while Claude runs a tool, and a save
+-- at that moment used to record the pane as a bare shell. Other whitelisted
+-- programs are reconstructed verbatim from argv; that lookup is wrapped in pcall
+-- so an unsupported build or a dead pane degrades to "no command" instead of
+-- breaking the whole config.
 local function pane_resume_cmd(pane, expect_cwd)
-  local name = (pane:get_foreground_process_name() or ''):lower()
-  if name:find('claude') then
+  if A.claude_state(pane:get_foreground_process_name(), pane:get_title()) ~= 'none' then
     -- Prefer the pane's exact session (claude --resume <id>); fall back to the
     -- most-recent guess only when no binding was captured (older session, hook
     -- not yet fired, or restore reaped the file).
@@ -688,62 +696,55 @@ local function pane_launch_args(cmd, cwd)
   }
 end
 
+-- The directory a tab restores into, or nil for a tab that is not restored. A
+-- tab's title is its identity: 'Nexus' is the home tab (the repo root), any other
+-- title is a path under the repo root. Untitled tabs (Alt+T) and tabs outside the
+-- root return nil. REPO_DIR_NORM is a global (assigned at config load, always set
+-- by now); REPO_DIR itself is declared further down, out of lexical scope here.
+local function tab_dir(title)
+  if title == '' then return nil end
+  if title == 'Nexus' then return REPO_DIR_NORM end
+  local dir = REPO_DIR_NORM .. '/' .. title
+  if pcall(wezterm.read_dir, dir) then return dir end
+  return nil
+end
+
 save_session = function(window)
   local cfg     = load_repos_cfg()
   local changed = false
   local parts   = {}
 
   for _, tab in ipairs(window:mux_window():tabs()) do
-    local title = tab:get_title()
-    if not title:find('/') then goto continue end  -- skip Nexus/shell-named tabs
+    local title   = tab:get_title()
+    local tab_cwd = tab_dir(title)
+    if not tab_cwd then goto continue end
     parts[#parts + 1] = '"' .. title:gsub('"', '\\"') .. '"'
 
-    -- panes_with_info gives per-pane geometry (cells) + the MuxPane handle.
-    local pinfo = tab:panes_with_info()
-    if #pinfo > 2 then
-      -- Honest bound: the restore path rebuilds a single left/right split, so a
-      -- 3+-pane tab loses its extra panes. Log it (no silent truncation) rather
-      -- than pretend the whole layout came back.
-      wezterm.log_info('nexus: tab "' .. title .. '" has ' .. #pinfo ..
-        ' panes; only the first split is captured for restore')
-    end
-
     -- Capture a FRESH recipe from live state each save, so closing Claude or a
-    -- service, or resizing the split, is reflected on restore (the old code only
-    -- ever ADDED fields, so stale commands lingered forever). left/right are
-    -- each detected independently, so Claude in EITHER pane is now captured.
-    -- The repo dir this tab's recipe is filed under; pane_resume_cmd uses it to
-    -- reject a recycled pane-id binding that belongs to some other repo.
-    -- REPO_DIR_NORM is a global (assigned at config load, always set by now) —
-    -- REPO_DIR itself is declared further down and so is not in lexical scope here.
-    local tab_cwd = (REPO_DIR_NORM or '') .. '/' .. title
-    local rec = { split = pinfo[2] ~= nil }
-    if pinfo[1] then rec.left = pane_resume_cmd(pinfo[1].pane, tab_cwd) end
-    if pinfo[2] then
-      rec.right = pane_resume_cmd(pinfo[2].pane, tab_cwd)
-      -- Direction + size from the actual pane rectangle. size = the new (second)
-      -- pane's fraction of the split axis — exactly what pane:split{size=..}
-      -- expects — so restore reproduces the real proportions, not a fixed 40%.
-      if pinfo[2].top > pinfo[1].top then
-        rec.split_direction = 'Down'
-        local tot = pinfo[1].height + pinfo[2].height
-        if tot > 0 then rec.split_size = math.floor(pinfo[2].height / tot * 100 + 0.5) / 100 end
-      else
-        rec.split_direction = 'Right'
-        local tot = pinfo[1].width + pinfo[2].width
-        if tot > 0 then rec.split_size = math.floor(pinfo[2].width / tot * 100 + 0.5) / 100 end
+    -- service, or resizing a split, is reflected on restore. Every pane is
+    -- captured: its rectangle (cells) and the command to relaunch in it. tab_cwd
+    -- lets pane_resume_cmd reject a recycled pane-id binding from another repo.
+    local rects, zoomed = {}, false
+    for _, pi in ipairs(tab:panes_with_info()) do
+      zoomed = zoomed or pi.is_zoomed
+      rects[#rects + 1] = {
+        left = pi.left, top = pi.top, width = pi.width, height = pi.height,
+        cmd  = pane_resume_cmd(pi.pane, tab_cwd),
+      }
+    end
+    -- A zoomed pane reports the whole tab as its rectangle, so the real layout
+    -- cannot be read while one is zoomed (Alt+M, the Alt+/ pop-up): keep the
+    -- recipe from the last unzoomed save.
+    if not zoomed then
+      local tree = L.tree(rects)
+      local prev = cfg.workspaces[title]
+      -- Write only when the recipe actually changed, to keep the 30 s autosave
+      -- from churning repos.json every tick.
+      if not (prev and L.same(prev.tree, tree)) then
+        cfg.workspaces[title] = { tree = tree }
+        changed = true
       end
     end
-
-    -- Write only when the recipe actually changed, to keep the 30 s autosave
-    -- from churning repos.json every tick.
-    local prev = cfg.workspaces[title] or {}
-    if prev.left ~= rec.left or prev.right ~= rec.right
-       or prev.split ~= rec.split or prev.split_direction ~= rec.split_direction
-       or prev.split_size ~= rec.split_size then
-      changed = true
-    end
-    cfg.workspaces[title] = rec
     ::continue::
   end
 
@@ -874,49 +875,49 @@ local function keymap_popup_args()
 end
 
 -- ── Shared helper: create a repo tab (NO keymap — that's Nexus-only) ─────────
--- Left pane (60%): shell, or saved command (e.g. "claude --continue").
---   Wrapped in PS so a shell prompt survives after the command exits.
--- Right pane (40%): shell, or saved service command (e.g. "pnpm dev").
-local function make_tab(mux_win, title, cwd)
-  local ws  = (load_repos_cfg().workspaces or {})[title] or {}
+-- Panes come from the tab's saved layout (tab_layout); a tab with none gets a
+-- 60% work pane and a 40% service pane.
+-- The saved layout of tab `title`, ready to replay in `cwd`. Returns the spawn
+-- args for the tab's first pane and a function that splits that pane into the
+-- rest of the layout. `no_recipe` is the recipe to use when none is saved; a repo
+-- tab leaves it nil and gets the default 60/40 work + service split.
+local function tab_layout(title, cwd, no_recipe)
+  local ws   = (load_repos_cfg().workspaces or {})[title] or no_recipe
+  local tree = L.from_recipe(ws, RIGHT_PANE_FRAC)
 
-  -- A saved recipe can go stale between save and restore: Claude reaps old
-  -- transcripts on its own schedule, and `--resume <gone-id>` leaves the pane
-  -- showing "No conversation found" instead of an agent. Re-check at the moment
-  -- of use and downgrade to --continue (this cwd's most recent conversation).
-  local function sanitize(cmd)
+  -- Every pane goes through pane_launch_args: Set-Location + saved command under
+  -- a -NoExit shell, so an exited command leaves a live prompt IN THE REPO.
+  local function spawn_of(node)
+    local cmd = L.first_leaf(node).cmd
+    -- A saved recipe can go stale between save and restore: Claude reaps old
+    -- transcripts on its own schedule, and `--resume <gone-id>` leaves the pane
+    -- showing "No conversation found" instead of an agent. Re-check at the moment
+    -- of use and downgrade to --continue (this cwd's most recent conversation).
     local id = cmd and cmd:match('^claude %-%-resume ([%w%-]+)')
-    if id and not transcript_exists(id, cwd) then return CLAUDE_RESTORE_CMD end
-    return cmd
+    if id and not transcript_exists(id, cwd) then cmd = CLAUDE_RESTORE_CMD end
+    -- cwd is still passed (it IS honoured on the runtime Alt+O path, and costs
+    -- nothing when ignored at startup); the Set-Location inside args is what
+    -- makes the placement reliable either way.
+    return { cwd = cwd, args = pane_launch_args(cmd, cwd) }
   end
 
-  -- Both panes go through pane_launch_args: Set-Location + saved command under a
-  -- -NoExit shell, so an exited command leaves a live prompt IN THE REPO.
-  local left_args  = pane_launch_args(sanitize(ws.left),  cwd)
-  local right_args = pane_launch_args(sanitize(ws.right), cwd)
+  -- pcall: a recipe WezTerm refuses must cost this tab its splits only. Unguarded,
+  -- the error aborted gui-startup, the remaining tabs never opened, and the next
+  -- autosave then overwrote the saved session with what little had been built.
+  return spawn_of(tree).args, function(pane)
+    local ok, err = pcall(L.build, pane, tree, spawn_of)
+    if not ok then wezterm.log_error('nexus: layout of "' .. title .. '" not restored: ' .. tostring(err)) end
+  end
+end
 
-  -- cwd is still passed (it IS honoured on the runtime Alt+O path, and costs
-  -- nothing when ignored at startup); the Set-Location inside left_args is what
-  -- makes the placement reliable either way.
-  local tab = mux_win:spawn_tab { cwd = cwd, args = left_args }
+local function make_tab(mux_win, title, cwd)
+  local first_args, build = tab_layout(title, cwd)
+  local tab = mux_win:spawn_tab { cwd = cwd, args = first_args }
   if not tab then return nil end
   tab:set_title(title)
-  local left_pane = tab:active_pane()
-
-  -- Split unless the saved recipe explicitly recorded a single-pane tab
-  -- (ws.split == false). A tab with no recipe yet (freshly opened via Alt+O)
-  -- has ws.split == nil → still gets the default 60/40 work+service layout.
-  -- Size + direction come from the recorded geometry, falling back to the
-  -- shared defaults for a brand-new tab.
-  if ws.split ~= false then
-    left_pane:split {
-      direction = ws.split_direction or 'Right',
-      size      = ws.split_size or RIGHT_PANE_FRAC,
-      args      = right_args,
-      cwd       = cwd,
-    }
-  end
-  left_pane:activate()
+  local first_pane = tab:active_pane()
+  build(first_pane)
+  first_pane:activate()
   return tab
 end
 
@@ -927,23 +928,38 @@ wezterm.on('gui-startup', function(cmd)
     return
   end
 
+  -- The saved session (empty when older than SESSION_MAX_H). The home tab is
+  -- restored from it like any other tab: its panes and their Claude sessions.
+  local session = load_session()
+  local home_args, home_build
+  for _, title in ipairs(session.tabs) do
+    if title == 'Nexus' then
+      home_args, home_build = tab_layout('Nexus', REPO_DIR, { split = false })
+    end
+  end
+
   -- Create the Nexus home tab (workspace name matches config.default_workspace).
-  -- Home is a single maximized shell pane now: the keymap lives in the on-demand
-  -- Alt+/ pop-up (a zoomed, self-dismissing pane) instead of a permanent column.
+  -- With no saved session, home is a single maximized shell pane: the keymap lives
+  -- in the on-demand Alt+/ pop-up (a zoomed, self-dismissing pane).
   local _, _, window = wezterm.mux.spawn_window({
     workspace = 'nexus',
     cwd       = REPO_DIR,
+    args      = home_args,
   })
   window:gui_window():maximize()
   window:active_tab():set_title('Nexus')
+  if home_build then
+    local home_pane = window:active_tab():active_pane()
+    home_build(home_pane)
+    home_pane:activate()
+  end
 
-  -- Restore previously open repo tabs (if session is < 12 h old).
+  -- Restore previously open repo tabs.
   -- Capture the tab object that matches activeTab so we can activate it directly
   -- (avoids a post-loop title lookup that can race with WezTerm's async title init).
-  local session       = load_session()
   local active_tab_ref = nil
   for _, title in ipairs(session.tabs) do
-    if not title:match('^~/') then
+    if title ~= 'Nexus' and not title:match('^~/') then
       local tab = make_tab(window, title, REPO_DIR .. '/' .. title)
       if tab and title == session.activeTab then
         active_tab_ref = tab

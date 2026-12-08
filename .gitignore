@@ -69,6 +69,7 @@ chrome/
 # Test run cache
 tests/.last-results.txt
 tests/.last-results-pathlink.txt
+tests/.last-results-layout.txt
 
 # Session planning artifacts — transient, per-session working docs
 plans/
