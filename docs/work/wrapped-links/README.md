@@ -31,13 +31,13 @@ Reuse: the existing `open-uri` handler and `pathlink.lua`; no new hyperlink rule
 
 ## Goals and non-goals
 
-Goal: the underlined half of a wrapped link opens the whole target. Non-goal: underlining a half that matches no hyperlink rule (the first half of a file path with no extension, the second half of a web address); the other half of the same link stays clickable.
+Goal: the underlined half of a wrapped link opens the whole target. Non-goals: underlining a half that matches no hyperlink rule (the first half of a file path with no extension, the second half of a web address), where the other half of the same link stays clickable; a link broken over three or more rows; a cut web link that shares its first row with other words. Those open cut, as before.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Clicked
   Clicked --> Whole: the target exists as clicked
-  Clicked --> Joined: a join with the neighbouring row is a real file, or a web link reached the wrap width
+  Clicked --> Joined: a join with the neighbouring row is a real file, or a web link alone on a full-width row is too long for one row
   Clicked --> AsBefore: no join qualifies
   Whole --> [*]
   Joined --> [*]
@@ -50,6 +50,7 @@ stateDiagram-v2
 |---|---|---|---|---|---|
 | AC-1 | Purpose | rows where a file path continues on the next row; the second half is clicked | the candidate is the previous row's last word plus the clicked half | the join is missing or takes more than one word | `tests/pathlink.test.lua` |
 | AC-2 | Purpose | rows where a web address ends its row; that half is clicked | the candidate is the clicked half plus the next row's first word, with and without trailing punctuation, and carries the broken row | a join is missing or the row is not returned | `tests/pathlink.test.lua` |
+| AC-4 | States | a web link ends a full-width row of prose, or is followed by a new paragraph, or its row is short, or it is longer than one row and alone on a full-width row | only the last case is trusted as a join | a complete link gets the next row's first word appended | `tests/pathlink.test.lua` |
 | AC-3 | States | the clicked text sits mid-row, is absent, or the rows are nil | no candidate | a candidate is offered | `tests/pathlink.test.lua` |
 
 ## Outcomes
@@ -65,8 +66,8 @@ stateDiagram-v2
 | duplicate or replay | L1 | Each click is computed fresh | - |
 | arrival channel | L1 | The WezTerm open-uri event is the only caller | - |
 | performance or cost | L2 | A file join is tested with one io.open per candidate | - |
-| security | L2 | A file join opens only when the file exists; a web join only when the row reached the widest row | - |
-| data and compatibility | L2 | A link that is whole as clicked opens exactly as before | - |
+| security | L3 | A file join opens only when the file exists; a web join only when wrapping must have cut the link | AC-4 |
+| data and compatibility | L2 | A file link that exists as clicked opens exactly as before; a complete web link is not joined (AC-4), except one that alone fills a row exactly | - |
 | operability | L2 | The comments above `wrap_joins` and `wrapped_links` state the rule and its limit | - |
 
 ## Assumptions
@@ -74,5 +75,8 @@ stateDiagram-v2
 | Assumption | Observed | If violated |
 |---|---|---|
 | Claude Code breaks a long word with a real line break and indents the continuation | owner report 2026-12-07; replies in this terminal | flag: if it soft-wraps, WezTerm already joins the rows and this code never fires |
-| A web address cut by wrapping ends on a row as wide as the widest row in the pane | not measured on a live click | flag: the join is skipped and the cut link opens as before; compare against the pane's wrap width instead |
-| `pane:get_lines_as_text(2000)` covers the row that was clicked | WezTerm docs | keep: a click further up in scrollback opens as before |
+| A web address cut by wrapping sits alone on a row as wide as the widest row in the pane, and Claude Code moves a word that fits onto the next row whole | four live panes read with `wezterm cli get-text` 2026-12-07: the widest row is the full-width rule line; a 65-character path in a 69-column pane was moved whole | flag: the join is skipped and the cut link opens as before |
+| `get_lines_as_text` trims each row, which removes blank rows, so the next row can belong to a new paragraph | WezTerm source `lua-api-crates/mux/src/pane.rs:222-236` at 8a8cf6a7 | keep: AC-4 rejects the join for a link that fits on one row |
+| `pane:get_lines_as_text(2000)` covers the row that was clicked, scrollback included | WezTerm source, same lines | keep: a click further up in scrollback opens as before |
+| Taste rows applied: show the real target, least new code (`$FLEET_DOCS/TASTE.md`) | read 2026-12-07 | keep |
+| Pilot: the owner clicks one wrapped file link and one wrapped web link in a live pane and confirms both open whole | pending | flag: stays `building` until confirmed |
