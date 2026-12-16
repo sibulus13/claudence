@@ -37,9 +37,10 @@ A process is written down only after it has worked once. A playbook written befo
      `docs/`; a fleet-wide one in `~/.claude/playbooks/`). It opens with a Mermaid diagram and holds: the sequence as a
      table (step, what runs, what the owner sees, automated today yes or no), the owner gates, the rules learned, where
      the scripts and files are, and the open items. Mark it "proven once" with the date and what is still unproven.
-   - **4b, one exists:** do not rewrite it. Propose the update as a short list of changes (step added, step reordered,
-     rule added, rule dropped because its reason no longer holds), apply the ones that only record what happened, and
-     ask about any that change how the next run behaves.
+   - **4b, one exists:** do not rewrite it and do not edit it yet. Show the owner each major change (step added, step
+     reordered, rule added, rule dropped because its reason no longer holds) as one line, `before 👉 proposed`, or as
+     a table with a Before and a Proposed column. Ask for a yes and edit the playbook or skill only after it. This
+     holds for changes that only record what happened too.
    - A skill is proposed only when the sequence has a clear trigger and runs mostly without the owner. Otherwise it
      stays a playbook. Proposing a skill means naming its trigger, its steps and its owner gates; the owner approves it
      before it is created.
