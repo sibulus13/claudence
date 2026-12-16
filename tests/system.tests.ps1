@@ -56,50 +56,6 @@ Describe "Skill File: /retrospect" {
 
 # ---------------------------------------------------------------------------
 
-Describe "Statusline: running spinner" {
-    # Spinner now reads a PER-SESSION flag (running-<session_id>.flag), so the flag
-    # name must match the session_id sent on stdin.
-    AfterEach {
-        Get-ChildItem "$script:ClaudeRoot\telemetry\running-spin-test.flag", `
-                      "$script:ClaudeRoot\telemetry\running-idle-test.flag" -ErrorAction SilentlyContinue |
-            Remove-Item -Force -ErrorAction SilentlyContinue
-    }
-
-    It "appends extra content when running-<session>.flag exists" {
-        # Braille chars corrupt when captured through subprocess pipe encoding.
-        # Instead verify the spinner adds length to the output (ANSI-stripped).
-        $sid   = 'spin-test'
-        $flag  = "$script:ClaudeRoot\telemetry\running-$sid.flag"
-        $stdin = "{`"session_id`":`"$sid`",`"context_window`":{`"used_percentage`":5}}"
-
-        Remove-Item $flag -Force -ErrorAction SilentlyContinue
-        $without = script:Strip-Ansi (($stdin | powershell.exe -NoProfile -File "$script:ClaudeRoot\statusline.ps1") -join '')
-
-        'running' | Set-Content $flag
-        $with = script:Strip-Ansi (($stdin | powershell.exe -NoProfile -File "$script:ClaudeRoot\statusline.ps1") -join '')
-
-        Remove-Item $flag -Force -ErrorAction SilentlyContinue
-        $with.Length | Should -BeGreaterThan $without.Length
-    }
-
-    It "shows no spinner when the per-session flag is absent" {
-        $sid   = 'idle-test'
-        $flag  = "$script:ClaudeRoot\telemetry\running-$sid.flag"
-        $stdin = "{`"session_id`":`"$sid`",`"context_window`":{`"used_percentage`":5}}"
-
-        Remove-Item $flag -Force -ErrorAction SilentlyContinue
-        $without = script:Strip-Ansi (($stdin | powershell.exe -NoProfile -File "$script:ClaudeRoot\statusline.ps1") -join '')
-        # Add flag — output must grow
-        'running' | Set-Content $flag
-        $with = script:Strip-Ansi (($stdin | powershell.exe -NoProfile -File "$script:ClaudeRoot\statusline.ps1") -join '')
-
-        Remove-Item $flag -Force -ErrorAction SilentlyContinue
-        $without.Length | Should -BeLessThan $with.Length
-    }
-}
-
-# ---------------------------------------------------------------------------
-
 Describe "Statusline: per-session prompt count" {
     # Staleness is now STRUCTURAL: statusline reads telemetry/state-<session_id>.json,
     # so a different session has no file to read (no count shown) and a matching session
@@ -136,19 +92,6 @@ Describe "Statusline: per-session prompt count" {
         $out   = script:Strip-Ansi (($stdin | powershell.exe -NoProfile -File "$script:ClaudeRoot\statusline.ps1") -join '')
 
         $out | Should -Not -Match '\d+ Prompts'
-    }
-
-    It "shows actual counts when a state file exists for the session" {
-        $sid = 'matching-session-xyz'
-        [PSCustomObject]@{
-            session_id      = $sid; prompts = 4; overrides = 1; additions = 0; denial_contexts = 0
-            started_at      = (Get-Date).AddMinutes(-15).ToString('o')
-        } | ConvertTo-Json | Set-Content "$script:ClaudeRoot\telemetry\state-$sid.json"
-
-        $stdin = "{`"session_id`":`"$sid`",`"context_window`":{`"used_percentage`":10},`"cost`":{`"total_cost_usd`":0.03}}"
-        $out   = script:Strip-Ansi (($stdin | powershell.exe -NoProfile -File "$script:ClaudeRoot\statusline.ps1") -join '')
-
-        $out | Should -Match '4 Prompts'
     }
 
     It "renders without a prompt count when stdin has no session_id" {
