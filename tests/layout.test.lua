@@ -158,6 +158,38 @@ do
   check('same: nil never equals a tree', not L.same(nil, a))
 end
 
+-- ── One pane per conversation in a tab ───────────────────────────────────────
+-- terminal-one-session-per-pane/AC-1; the cases above are its MNC-1
+-- (terminal-one-session-per-pane/MNC-1: layout save and restore unchanged).
+do
+  local cont = 'claude --continue --permission-mode auto'
+  local eng  = 'claude --resume eng-id --permission-mode auto'
+  local biz  = 'claude --resume business-id --permission-mode auto'
+  local dev  = "& 'pnpm' 'dev'"
+  local function is(got, want, n)
+    for i = 1, n do if got[i] ~= want[i] then return false end end
+    return true
+  end
+  -- The recipe of the 2026-12-15 restart: --continue may be the resumed session.
+  check('unique: beside a resumed session, every --continue opens a shell',
+    is(L.unique({ eng, cont, cont }, 3), { eng, nil, nil }, 3))
+  check('unique: --continue before a resumed session opens a shell too',
+    is(L.unique({ cont, eng }, 2), { nil, eng }, 2))
+  check('unique: with no resumed session, only the first --continue launches',
+    is(L.unique({ cont, nil, cont }, 3), { cont, nil, nil }, 3))
+  check('unique: a repeated session id opens a shell',
+    is(L.unique({ eng, biz, eng }, 3), { eng, biz, nil }, 3))
+  check('unique: distinct session ids all launch',
+    is(L.unique({ eng, biz }, 2), { eng, biz }, 2))
+  -- terminal-one-session-per-pane/MNC-2
+  check('unique: other programs may repeat',
+    is(L.unique({ dev, dev, cont }, 3), { dev, dev, cont }, 3))
+  -- The order L.build spawns panes in: the tree's first pane, then each split's new pane.
+  local order = L.leaves(L.tree(NEXUS))
+  check('leaves: every pane once', #order == 3 and order[1].cmd == NEXUS[1].cmd
+    and order[2].cmd == NEXUS[2].cmd and order[3].cmd == NEXUS[3].cmd)
+end
+
 log[#log + 1] = ('---- %d passed, %d failed ----'):format(pass, fail)
 local f = io.open(OUT, 'w')
 if f then f:write(table.concat(log, '\n') .. '\n'); f:close() end

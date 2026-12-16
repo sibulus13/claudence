@@ -90,6 +90,38 @@ function M.from_recipe(ws, default_frac)
   }
 end
 
+-- Every pane of a (sub)tree, left to right / top to bottom.
+function M.leaves(node, out)
+  out = out or {}
+  if node.dir then M.leaves(node.a, out); M.leaves(node.b, out) else out[#out + 1] = node end
+  return out
+end
+
+-- The commands of one tab's panes (`cmds[1..n]`, nil = a shell), with every Claude
+-- command that would open a conversation another pane already holds turned into a
+-- shell. All panes of a tab start in one directory, and `claude --continue` opens
+-- that directory's newest conversation, which may be the one a `--resume` pane
+-- names. So a session id launches once, and `--continue` launches once and only in
+-- a tab with no `--resume` pane. Other programs are left alone.
+function M.unique(cmds, n)
+  local out, seen, resumed = {}, {}, false
+  local function claude(c) return c and c:match('^claude ') end
+  local function key(c) return c:match('%-%-resume ') and c or '--continue' end
+  for i = 1, n do
+    if claude(cmds[i]) and key(cmds[i]) ~= '--continue' then resumed = true end
+  end
+  for i = 1, n do
+    local c = cmds[i]
+    if claude(c) then
+      local k = key(c)
+      if seen[k] or (k == '--continue' and resumed) then c = nil end
+      seen[k] = true
+    end
+    out[i] = c
+  end
+  return out
+end
+
 function M.same(x, y)
   if type(x) ~= 'table' or type(y) ~= 'table' then return x == y end
   for k, v in pairs(x) do if not M.same(v, y[k]) then return false end end

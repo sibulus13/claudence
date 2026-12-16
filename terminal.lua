@@ -584,14 +584,17 @@ end
 -- `expect_cwd` is the repo dir this binding is about to be attributed to; the
 -- binding is rejected unless Claude holds that conversation under that directory.
 local function pane_session_id(pane, expect_cwd)
+  -- Every nil comes with its reason: save_session logs it, so a pane that lost its
+  -- session names the cause in WezTerm's log instead of leaving a guess.
   local ok, pid = pcall(function() return pane:pane_id() end)
-  if not ok or not pid then return nil end
-  local f = io.open(PANE_SESSIONS_DIR .. '/pane-' .. tostring(pid) .. '.json', 'r')
-  if not f then return nil end
+  if not ok or not pid then return nil, 'pane has no id' end
+  local name = 'pane-' .. tostring(pid) .. '.json'
+  local f = io.open(PANE_SESSIONS_DIR .. '/' .. name, 'r')
+  if not f then return nil, name .. ' is missing' end
   local raw = f:read('*a'); f:close()
   raw = raw:gsub('^\239\187\191', '')                 -- strip UTF-8 BOM if present
   local ok2, data = pcall(wezterm.json_parse, raw)
-  if not ok2 or type(data) ~= 'table' then return nil end
+  if not ok2 or type(data) ~= 'table' then return nil, name .. ' is not JSON: ' .. raw:sub(1, 80) end
   -- WezTerm RESTARTS pane ids at 0 on every relaunch, so pane-<id>.json is
   -- routinely a leftover written by a DIFFERENT repo's pane that held this id in
   -- an earlier run (the hook's own reap only expires files after 7 days — an
@@ -606,7 +609,7 @@ local function pane_session_id(pane, expect_cwd)
   local sid = data.session
   -- Only trust a UUID-shaped id (guards against a malformed file injecting shell
   -- text — the id is interpolated into the launch command).
-  if type(sid) ~= 'string' or not sid:match('^[%w%-]+$') then return nil end
+  if type(sid) ~= 'string' or not sid:match('^[%w%-]+$') then return nil, name .. ' holds no valid session id' end
   -- Last guard: the conversation must still EXIST. Claude reaps old transcripts
   -- (and a short-lived session may never have persisted one), and --resume on a
   -- vanished id fails outright — the pane then sits at a bare prompt with an error
@@ -614,7 +617,10 @@ local function pane_session_id(pane, expect_cwd)
   -- ~/.claude/projects/<cwd with colon, slashes and spaces folded to '-'>/<id>.jsonl.
   -- A wrong guess here only costs us the exact resume: we fall back to --continue,
   -- exactly what this code did before per-pane binding existed.
-  if not transcript_exists(sid, expect_cwd or data.cwd) then return nil end
+  local dir = expect_cwd or data.cwd
+  if not transcript_exists(sid, dir) then
+    return nil, name .. ': no transcript for ' .. sid .. ' under ' .. tostring(dir)
+  end
   return sid
 end
 
@@ -653,9 +659,9 @@ local function pane_resume_cmd(pane, expect_cwd)
     -- Prefer the pane's exact session (claude --resume <id>); fall back to the
     -- most-recent guess only when no binding was captured (older session, hook
     -- not yet fired, or restore reaped the file).
-    local sid = pane_session_id(pane, expect_cwd)
+    local sid, why = pane_session_id(pane, expect_cwd)
     if sid then return 'claude --resume ' .. sid .. ' --permission-mode auto' end
-    return CLAUDE_RESTORE_CMD
+    return CLAUDE_RESTORE_CMD, why
   end
   local ok, info = pcall(function() return pane:get_foreground_process_info() end)
   if not ok or type(info) ~= 'table' then return nil end
@@ -740,12 +746,14 @@ save_session = function(window)
     -- service, or resizing a split, is reflected on restore. Every pane is
     -- captured: its rectangle (cells) and the command to relaunch in it. tab_cwd
     -- lets pane_resume_cmd reject a recycled pane-id binding from another repo.
-    local rects, zoomed = {}, false
+    local rects, zoomed, misses = {}, false, {}
     for _, pi in ipairs(tab:panes_with_info()) do
       zoomed = zoomed or pi.is_zoomed
+      local cmd, why = pane_resume_cmd(pi.pane, tab_cwd)
+      if why then misses[#misses + 1] = why end
       rects[#rects + 1] = {
         left = pi.left, top = pi.top, width = pi.width, height = pi.height,
-        cmd  = pane_resume_cmd(pi.pane, tab_cwd),
+        cmd  = cmd,
       }
     end
     -- A zoomed pane reports the whole tab as its rectangle, so the real layout
@@ -759,6 +767,10 @@ save_session = function(window)
       if not (prev and L.same(prev.tree, tree)) then
         cfg.workspaces[title] = { tree = tree }
         changed = true
+        -- Logged only when the recipe is rewritten, so the 30 s autosave stays quiet.
+        for _, why in ipairs(misses) do
+          wezterm.log_warn('nexus: "' .. title .. '" saved a Claude pane without its session id: ' .. why)
+        end
       end
     end
     ::continue::
@@ -903,16 +915,36 @@ local function tab_layout(title, cwd, no_recipe)
   local ws   = (load_repos_cfg().workspaces or {})[title] or no_recipe
   local tree = L.from_recipe(ws, RIGHT_PANE_FRAC)
 
-  -- Every pane goes through pane_launch_args: Set-Location + saved command under
-  -- a -NoExit shell, so an exited command leaves a live prompt IN THE REPO.
-  local function spawn_of(node)
-    local cmd = L.first_leaf(node).cmd
+  -- The command each pane launches, decided for the whole tab before any pane
+  -- spawns (L.unique needs to see every pane: two panes must never open one
+  -- conversation).
+  local leaves, cmds, launch = L.leaves(tree), {}, {}
+  for i, leaf in ipairs(leaves) do
+    local cmd = leaf.cmd
     -- A saved recipe can go stale between save and restore: Claude reaps old
     -- transcripts on its own schedule, and `--resume <gone-id>` leaves the pane
     -- showing "No conversation found" instead of an agent. Re-check at the moment
     -- of use and downgrade to --continue (this cwd's most recent conversation).
     local id = cmd and cmd:match('^claude %-%-resume ([%w%-]+)')
-    if id and not transcript_exists(id, cwd) then cmd = CLAUDE_RESTORE_CMD end
+    if id and not transcript_exists(id, cwd) then
+      wezterm.log_warn('nexus: "' .. title .. '" transcript of ' .. id .. ' is gone under ' .. cwd .. ', using --continue')
+      cmd = CLAUDE_RESTORE_CMD
+    end
+    cmds[i] = cmd
+  end
+  local final = L.unique(cmds, #leaves)
+  for i, leaf in ipairs(leaves) do
+    if cmds[i] and not final[i] then
+      wezterm.log_warn('nexus: "' .. title .. '" pane ' .. i .. ' opened as a shell: "' .. cmds[i]
+        .. '" would share a conversation with another pane')
+    end
+    launch[leaf] = final[i] or false
+  end
+
+  -- Every pane goes through pane_launch_args: Set-Location + saved command under
+  -- a -NoExit shell, so an exited command leaves a live prompt IN THE REPO.
+  local function spawn_of(node)
+    local cmd = launch[L.first_leaf(node)] or nil
     -- cwd is still passed (it IS honoured on the runtime Alt+O path, and costs
     -- nothing when ignored at startup); the Set-Location inside args is what
     -- makes the placement reliable either way.

@@ -3,7 +3,7 @@ id: terminal-one-session-per-pane
 type: bugfix
 standard: 3
 risk: []
-status: spec-locked
+status: building
 touches: [harness]
 layers: {architecture: none, component: none, functional: none, data: none}
 created: "2026-12-15"
