@@ -4,7 +4,7 @@ type: feature
 standard: 3
 tier: T2
 risk: [removal]
-status: building
+status: shipped
 touches: [harness]
 layers: {architecture: none, component: none, functional: none, data: none}
 created: "2026-12-15"
@@ -92,9 +92,9 @@ Chosen: **B**.
 |---|---|---|
 | The Stop payload carries `background_tasks`, each with `type` and `status` | hooks reference, read 2026-12-15 through a summarising fetch; no live payload captured yet | keep: without the field the flag is raised as before; an unknown status holds the signal |
 | A held stop is followed by another turn when the last sub-agent reports back, and that turn's Stop raises the flag | Claude Code behaviour seen in sessions, not a documented guarantee | flag: a session could finish silently; add a SubagentStop hook that raises the flag when no tasks remain |
-| `pane:inject_output` with OSC 11 changes a local pane's default background, and OSC 111 puts it back | not seen by the author; the owner's pilot on 2026-12-15 is the check | flag: fall back to marking the pane in the tab title |
+| `pane:inject_output` with OSC 11 changes a local pane's default background, and OSC 111 puts it back | owner saw the tint and its clear on focus in the pilot, 2026-12-15 | flag: fall back to marking the pane in the tab title |
 | Claude Code's screen redraws use the default background, so the tint stays visible | not checked | flag: same fallback |
 
 ## Pilot
 
-Status stays `building` until the owner has seen one live tint and its clear on focus (owner rule 2026-11-28).
+Owner, 2026-12-15, after one live run in the real terminal: "Looks good, lets mark this done". The tint showed and cleared on focus (owner rule 2026-11-28).
