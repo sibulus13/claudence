@@ -1,0 +1,83 @@
+---
+id: terminal-pane-attention
+type: feature
+standard: 3
+tier: T1
+risk: []
+status: draft
+touches: [harness]
+layers: {architecture: none, component: none, functional: none, data: none}
+created: "2026-12-15"
+owner: harness
+---
+# A finished session lights its own pane, until that pane gets focus
+
+```mermaid
+flowchart TD
+  S[Claude Code Stop or permission event] -->|payload with background_tasks| N[notify-attention.ps1]
+  N -->|flag file per pane, unless sub-agents still run| F[workspaces/attention/pane-N.json]
+  F -->|read each tick| D[attention.lua decide and tint_plan]
+  D -->|tab dot, pane tint, clear on focus| T[terminal.lua]
+```
+
+## Purpose
+
+Owner, 2026-12-15: when a session has finished its output and has no sub-agents still running, light up that pane to get attention, and stop as soon as that pane is focused.
+
+Before: the finished session's tab got an amber dot, which cleared after the tab had been in front for 5 seconds, whichever pane was focused; the dot also appeared while background sub-agents were still working. After: the pane itself is tinted dark amber as well, both clear the moment that pane has focus, and a stop with sub-agents in flight raises nothing.
+
+Reuse: searched `~/.claude` for the attention role: found `attention.lua`, `terminal.lua` and `telemetry/notify-attention.ps1`; extending all three, no second mechanism.
+
+## Goals and non-goals
+
+Goal: in a tab split into several panes, see which pane is waiting, and have the signal mean "waiting on you". Non-goal: a sound, a Windows toast, or holding the signal for background shell commands.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Quiet
+  Quiet --> Held: stop with sub-agents running
+  Held --> Quiet: session runs its next turn
+  Quiet --> Lit: stop with nothing running, or a permission request
+  Lit --> Quiet: its pane gets focus
+  Lit --> Quiet: pane closed, or 12 hours old
+```
+
+## Behaviour
+
+| AC | Traces | Given / when | Pass when | Fail when | Test |
+|---|---|---|---|---|---|
+| AC-1 | Purpose | a flag for a pane in the active tab while another pane of that tab has focus, or while the window is not focused | the tab and the pane stay flagged, nothing is removed | the flag clears because the tab is in front, or while the owner is in another app | `tests/attention.test.lua` |
+| AC-2 | Purpose | a flag whose pane is the focused pane of a focused window | the flag is removed on that tick | it waits for a dwell | `tests/attention.test.lua` |
+| AC-3 | States | Stop payload with a sub-agent whose status is running or unknown | no flag file is written | the pane lights up while a sub-agent works | `tests/test_notify_attention.py` |
+| AC-4 | States | Stop payload with no tasks, a finished sub-agent or only a running shell task; or a permission request while a sub-agent runs | the flag file is written | the signal is lost or a permission request is held | `tests/test_notify_attention.py` |
+| AC-5 | Purpose | panes flagged now against panes tinted before | only newly flagged panes are tinted, and panes no longer flagged are reset | the escape is re-sent every tick, or a tint is left behind | `tests/attention.test.lua` |
+
+## Outcomes
+
+| Dimension | Level | Row or n/a reason | AC |
+|---|---|---|---|
+| success | L3 | The waiting pane is tinted and its tab dotted until it is focused | AC-2 |
+| invalid input | L3 | A payload without `background_tasks` raises the flag as before | AC-4 |
+| dependency fails | L2 | An unreadable flag file is skipped for that tick, as before | - |
+| timeout | L1 | Local file reads only | - |
+| crash mid-step | L2 | After a config reload the first tick resets every pane that has no flag, so a tint cannot outlive a reload | - |
+| concurrent actor | L2 | One flag file per pane; sessions never share one | - |
+| duplicate or replay | L2 | A repeated stop overwrites the same file; the tint is applied once per transition | AC-5 |
+| arrival channel | L1 | Hooks are the only writers | - |
+| performance or cost | L2 | One escape per transition, not per tick | AC-5 |
+| security | L1 | No secrets read or written | - |
+| data and compatibility | L2 | Flag file format unchanged; the 5-second dwell is removed | AC-2 |
+| operability | L2 | Header comments in `attention.lua` and `terminal.lua` state the rules | - |
+
+## Assumptions
+
+| Assumption | Observed | If violated |
+|---|---|---|
+| The Stop payload carries `background_tasks`, each with `type` and `status` | hooks reference, read 2026-12-15 through a summarising fetch; no live payload captured yet | keep: without the field the flag is raised as before; an unknown status holds the signal |
+| A held stop is followed by another turn when the last sub-agent reports back, and that turn's Stop raises the flag | Claude Code behaviour seen in sessions, not a documented guarantee | flag: a session could finish silently; add a SubagentStop hook that raises the flag when no tasks remain |
+| `pane:inject_output` with OSC 11 changes a local pane's default background, and OSC 111 puts it back | not seen by the author; the owner's pilot on 2026-12-15 is the check | flag: fall back to marking the pane in the tab title |
+| Claude Code's screen redraws use the default background, so the tint stays visible | not checked | flag: same fallback |
+
+## Pilot
+
+Status stays `building` until the owner has seen one live tint and its clear on focus (owner rule 2026-11-28).
