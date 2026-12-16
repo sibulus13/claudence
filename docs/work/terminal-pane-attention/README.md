@@ -4,7 +4,7 @@ type: feature
 standard: 3
 tier: T2
 risk: [removal]
-status: spec-locked
+status: building
 touches: [harness]
 layers: {architecture: none, component: none, functional: none, data: none}
 created: "2026-12-15"

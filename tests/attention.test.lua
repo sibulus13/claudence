@@ -20,8 +20,8 @@ local function count(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return 
 local NOW = 1000000
 local function ctx(over)
   local c = {
-    pane_to_tab = {}, active_tab_id = -1, active_since = NOW - 999,
-    now = NOW, dwell_secs = 5, max_age = 43200, repo_dir_norm = 'd:/repo',
+    pane_to_tab = {}, active_tab_id = -1,
+    now = NOW, max_age = 43200, repo_dir_norm = 'd:/repo',
   }
   for k, v in pairs(over or {}) do c[k] = v end
   return c
@@ -53,21 +53,27 @@ do
   check('is_legacy_name pane', A.is_legacy_name('pane-2.json') == false)
 end
 
--- 4. active tab, dwell NOT yet met -> flagged (focus+dot), no chip, not removed
+-- terminal-pane-attention/AC-1
+-- 4. flagged pane sits in the active tab but is NOT the focused pane -> stays
+-- flagged (tab dot + pane tint), no chip, not removed. Being on the tab is not
+-- attending: only focusing the pane itself clears (owner 2026-12-15).
 do
   local r = A.decide({ { path = 'p4', cwd = 'd:/repo/web/cashcow', repo = 'cashcow', pane = 32, ts = NOW } },
-    ctx({ pane_to_tab = { [32] = 1 }, active_tab_id = 1, active_since = NOW - 2 }))
-  check('active+short-dwell -> flagged', r.flagged_tabs[1] == 'cashcow')
-  check('active+short-dwell -> no chip', #r.chips == 0)
-  check('active+short-dwell -> not removed', #r.remove == 0)
+    ctx({ pane_to_tab = { [32] = 1, [33] = 1 }, active_tab_id = 1, active_pane_id = 33 }))
+  check('active tab, other pane focused -> flagged', r.flagged_tabs[1] == 'cashcow')
+  check('active tab, other pane focused -> pane flagged', r.flagged_panes[32] == true)
+  check('active tab, other pane focused -> no chip', #r.chips == 0)
+  check('active tab, other pane focused -> not removed', #r.remove == 0)
 end
 
--- 5. active tab, dwell met -> removed (attended)
+-- terminal-pane-attention/AC-2
+-- 5. the flagged pane IS the focused pane -> removed at once (attended), no dwell
 do
   local r = A.decide({ { path = 'p5', cwd = 'd:/repo/web/cashcow', repo = 'cashcow', pane = 32, ts = NOW } },
-    ctx({ pane_to_tab = { [32] = 1 }, active_tab_id = 1, active_since = NOW - 10 }))
-  check('active+dwell -> removed', has(r.remove, 'p5'))
-  check('active+dwell -> no flag', count(r.flagged_tabs) == 0)
+    ctx({ pane_to_tab = { [32] = 1 }, active_tab_id = 1, active_pane_id = 32 }))
+  check('focused pane -> removed', has(r.remove, 'p5'))
+  check('focused pane -> no tab flag', count(r.flagged_tabs) == 0)
+  check('focused pane -> no pane flag', count(r.flagged_panes) == 0)
 end
 
 -- 6. stale by age -> removed even when pane is live + non-active
@@ -115,13 +121,14 @@ do
   check('norm nil', A.norm_path(nil) == '')
 end
 
--- 11. active tab but active_since nil (just arrived) -> not cleared
+-- terminal-pane-attention/AC-1
+-- 11. window not focused (active_pane_id nil: you are in another app) -> the
+-- flag survives even though its pane is the window's active pane
 do
-  local c = ctx({ pane_to_tab = { [4] = 1 }, active_tab_id = 1 })
-  c.active_since = nil  -- can't pass nil through the merge (Lua drops nil keys)
-  local r = A.decide({ { path = 'p11', cwd = 'd:/repo/x', repo = 'x', pane = 4, ts = NOW } }, c)
-  check('active+no-since -> not removed', #r.remove == 0)
-  check('active+no-since -> flagged', r.flagged_tabs[1] == 'x')
+  local r = A.decide({ { path = 'p11', cwd = 'd:/repo/x', repo = 'x', pane = 4, ts = NOW } },
+    ctx({ pane_to_tab = { [4] = 1 }, active_tab_id = 1 }))
+  check('window unfocused -> not removed', #r.remove == 0)
+  check('window unfocused -> flagged', r.flagged_tabs[1] == 'x' and r.flagged_panes[4] == true)
 end
 
 -- 12. no flags -> all empty
@@ -146,15 +153,16 @@ do
   check('paint flagged -> attn + dot + bold', ua.fg == 'attn' and ua.dot == true and ua.bold == true)
 end
 
--- 14. dwell EXACTLY at the boundary (now - active_since == dwell_secs) -> removed.
--- Guards the `>=` in the dwell-clear rule: the terminal.lua repaint nudge only
--- fires on the tick a flag enters res.remove, so the boundary must clear, not lag
--- one tick past it (a `>` slip would leave the just-attended dot stuck).
+-- terminal-pane-attention/AC-5
+-- 14. tint_plan: which panes to tint and which to clear, given what is flagged
+-- now and what was tinted before. Tint only on the transition (no re-inject each
+-- tick); clear every pane that was tinted and is no longer flagged.
 do
-  local r = A.decide({ { path = 'p14', cwd = 'd:/repo/x', repo = 'x', pane = 4, ts = NOW } },
-    ctx({ pane_to_tab = { [4] = 1 }, active_tab_id = 1, active_since = NOW - 5 }))
-  check('active+dwell-boundary -> removed', has(r.remove, 'p14'))
-  check('active+dwell-boundary -> no flag', count(r.flagged_tabs) == 0)
+  local p = A.tint_plan({ [3] = true, [5] = true }, { [5] = true, [9] = true })
+  check('tint_plan tints newly flagged only', #p.tint == 1 and p.tint[1] == 3)
+  check('tint_plan clears no-longer-flagged', #p.clear == 1 and p.clear[1] == 9)
+  local q = A.tint_plan({}, {})
+  check('tint_plan empty', #q.tint == 0 and #q.clear == 0)
 end
 
 -- 15. is_claude_pane: the title is the reliable signal. The REGRESSION case —

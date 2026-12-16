@@ -122,22 +122,27 @@ config.show_new_tab_button_in_tab_bar = false
 -- update-status refills attn_set each tick so format-tab-title can paint the
 -- matching TAB amber (tabs are clickable). Matching is EXACT per directory, so
 -- every workspace/tab — including the Nexus home (the repo root) — is treated
--- independently: a flag colors only its own tab and clears only when you DWELL
--- in that exact tab for ATTN_DWELL_SECS. Alt+G jumps to whatever is waiting.
+-- independently: a flag colors only its own tab, TINTS its own pane, and clears
+-- the moment that pane gets focus (owner 2026-12-15; before: a 5 s dwell on the
+-- tab). Alt+G jumps to whatever is waiting.
 local ATTN_DIR        = wezterm.home_dir .. '/.claude/workspaces/attention'
-local ATTN_DWELL_SECS = 5
+-- Pane tint: the flagged pane's default background, set with OSC 11 and put back
+-- with OSC 111 (WezTerm has no per-pane border colour). Dark amber on the base bg.
+local ATTN_PANE_BG    = '#3b2a0c'
+local OSC_TINT_BG     = '\x1b]11;' .. ATTN_PANE_BG .. '\x1b\\'
+local OSC_RESET_BG    = '\x1b]111\x1b\\'
+local tinted_panes    = {}          -- [pane_id] = true  (panes this config has tinted)
+local _tint_synced    = false       -- false until the first tick after a (re)load has reset stray tints
 local ATTN_MAX_AGE    = 12 * 3600   -- auto-expire zombie flags after 12 h
 local flagged_tabs    = {}          -- [tab_id] = repo  (tabs with a pending flag; refilled each tick)
 local claude_tabs      = {}         -- [tab_id] = 'running'|'idle' (absent = no Claude); drives tab colour
 local _claude_scan_at  = 0          -- last os.time() the foreground-process scan ran (throttled below)
 local CLAUDE_SCAN_SECS = 2          -- min secs between scans — a per-pane proc lookup isn't free at 4 ticks/s
 local REPO_DIR_NORM   = ''          -- normalized repo root; set once REPO_DIR is known (labels the home flag "Nexus")
-local _attn_active_tab   = nil      -- focused tab_id; drives the dwell-clear timer
-local _attn_active_since = 0
 
 local norm_path = A.norm_path  -- alias the tested normalizer
 
--- Read every flag file into raw records. All filtering (stale/orphan/dwell) is
+-- Read every flag file into raw records. All filtering (stale/orphan/focus) is
 -- A.decide's job; here we just surface what's on disk (the `now` arg is unused,
 -- kept for call-site compatibility).
 local function read_attention(now)
@@ -407,18 +412,18 @@ wezterm.on('update-status', function(window, pane)
   local ws  = window:active_workspace()
   local now = os.time()
 
-  -- The focused TAB drives the dwell-clear timer.
-  local at            = window:active_tab()
-  local active_tab_id = at and at:tab_id() or nil
-  if active_tab_id ~= _attn_active_tab then
-    _attn_active_tab, _attn_active_since = active_tab_id, now
-  end
+  -- The focused PANE clears its flag. An unfocused window (you are in another
+  -- app) attends nothing, so its active pane keeps its flag.
+  local at             = window:active_tab()
+  local active_tab_id  = at and at:tab_id() or nil
+  local active_pane_id = (window:is_focused() and pane) and pane:pane_id() or nil
 
   -- Map every live pane id -> its tab id, across all workspaces. The SAME sweep
   -- records each tab's Claude state (strongest across panes: running > idle),
   -- throttled to CLAUDE_SCAN_SECS since a per-pane foreground-process lookup isn't
   -- free at 4 ticks/s. format-tab-title reads claude_tabs to colour each tab.
   local pane_tab       = {}
+  local pane_obj       = {}
   local do_claude_scan = (now - _claude_scan_at >= CLAUDE_SCAN_SECS)
   local claude_seen    = do_claude_scan and {} or nil
   local scan_tabs      = do_claude_scan and {} or nil
@@ -428,6 +433,7 @@ wezterm.on('update-status', function(window, pane)
       if do_claude_scan then scan_tabs[#scan_tabs + 1] = t end
       for _, p in ipairs(t:panes()) do
         pane_tab[p:pane_id()] = tid
+        pane_obj[p:pane_id()] = p
         -- Detect by title-or-process (A.is_claude_pane): the process name alone
         -- reads bash/pwsh/cmd mid-tool, but Claude owns the title throughout.
         if do_claude_scan and claude_seen[tid] ~= 'running' then
@@ -441,7 +447,7 @@ wezterm.on('update-status', function(window, pane)
     -- Force a repaint for any tab whose Claude presence flipped — WezTerm caches
     -- tab titles and won't re-run format-tab-title for an idle tab on its own, so
     -- the dim/brighten would otherwise lag until the next interaction (cf. the
-    -- attention dwell-clear nudge below).
+    -- attention clear nudge below).
     for _, t in ipairs(scan_tabs) do
       local tid = t:tab_id()
       if claude_seen[tid] ~= claude_tabs[tid] then
@@ -457,9 +463,8 @@ wezterm.on('update-status', function(window, pane)
   local res = A.decide(read_attention(now), {
     pane_to_tab   = pane_tab,
     active_tab_id = active_tab_id,
-    active_since  = _attn_active_since,
+    active_pane_id = active_pane_id,
     now           = now,
-    dwell_secs    = ATTN_DWELL_SECS,
     max_age       = ATTN_MAX_AGE,
     repo_dir_norm = REPO_DIR_NORM,
   })
@@ -467,12 +472,30 @@ wezterm.on('update-status', function(window, pane)
   for k in pairs(flagged_tabs) do flagged_tabs[k] = nil end
   for tid, label in pairs(res.flagged_tabs) do flagged_tabs[tid] = label end
 
-  -- A dwell-clear deletes the flag in memory, but WezTerm caches each tab's
+  -- Pane tint follows the flags: tint a pane when its flag appears, put its
+  -- background back when the flag goes. After a config (re)load the in-memory
+  -- record is empty, so the first tick treats every live pane as tinted and
+  -- resets the ones with no flag: a tint can never outlive a reload.
+  if not _tint_synced then
+    for pid in pairs(pane_obj) do tinted_panes[pid] = true end
+    for pid in pairs(res.flagged_panes) do tinted_panes[pid] = nil end
+    _tint_synced = true
+  end
+  local plan = A.tint_plan(res.flagged_panes, tinted_panes)
+  for _, pid in ipairs(plan.tint) do
+    if pane_obj[pid] then pane_obj[pid]:inject_output(OSC_TINT_BG); tinted_panes[pid] = true end
+  end
+  for _, pid in ipairs(plan.clear) do
+    if pane_obj[pid] then pane_obj[pid]:inject_output(OSC_RESET_BG) end
+    tinted_panes[pid] = nil
+  end
+
+  -- A focus-clear deletes the flag in memory, but WezTerm caches each tab's
   -- rendered title and won't re-run format-tab-title for an idle focused tab —
   -- so the just-cleared amber dot would linger until the next tab switch forces
   -- a redraw. Re-setting the active tab's title to itself marks it dirty and
   -- forces the repaint in place. Guard on res.remove so we only nudge on the
-  -- tick a flag actually cleared (the dwell-clear path only removes flags on the
+  -- tick a flag actually cleared (the focus-clear path only removes flags on the
   -- active tab, so the active tab is exactly the one that needs the repaint).
   if #res.remove > 0 and at then at:set_title(at:get_title()) end
 

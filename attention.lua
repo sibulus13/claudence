@@ -30,17 +30,21 @@ end
 -- Decide what to do with the current flags.
 --   flags: array of { path, cwd (normalized), repo, pane (number|nil), ts (number|nil) }
 --   ctx:   { pane_to_tab = {[pane_id]=tab_id} (live panes only),
---            active_tab_id, active_since, now, dwell_secs, max_age, repo_dir_norm }
--- returns { remove = {paths}, flagged_tabs = {[tab_id]=label}, chips = {{label,count}} }
+--            active_tab_id, active_pane_id (nil when the window is not focused),
+--            now, max_age, repo_dir_norm }
+-- returns { remove = {paths}, flagged_tabs = {[tab_id]=label},
+--           flagged_panes = {[pane_id]=true}, chips = {{label,count}} }
 --
 -- Rules, in priority order, per flag:
 --   * stale (older than max_age)                      -> remove
 --   * pane gone / no pane field (orphan)              -> remove
---   * on the active tab AND dwelled >= dwell_secs     -> remove (attended)
---   * otherwise                                       -> flag its tab;
+--   * its pane is the focused pane                    -> remove (attended)
+--   * otherwise                                       -> flag its tab and its pane;
 --       and if it's NOT the active tab, add a chip (deduped by label, counted)
+-- Being on the flag's TAB is not attending (owner 2026-12-15): in a split tab
+-- only focusing the pane itself clears it, and it clears at once, with no dwell.
 function M.decide(flags, ctx)
-  local out = { remove = {}, flagged_tabs = {}, chips = {} }
+  local out = { remove = {}, flagged_tabs = {}, flagged_panes = {}, chips = {} }
   local order, counts = {}, {}
 
   for _, fl in ipairs(flags) do
@@ -49,13 +53,12 @@ function M.decide(flags, ctx)
 
     if stale or tid == nil then
       out.remove[#out.remove + 1] = fl.path                          -- aged out OR orphan
-    elseif tid == ctx.active_tab_id
-        and ctx.active_since ~= nil
-        and (ctx.now - ctx.active_since) >= ctx.dwell_secs then
-      out.remove[#out.remove + 1] = fl.path                          -- attended on its tab
+    elseif ctx.active_pane_id ~= nil and fl.pane == ctx.active_pane_id then
+      out.remove[#out.remove + 1] = fl.path                          -- attended: pane has focus
     else
       local label = M.chip_label(fl.cwd, fl.repo, ctx.repo_dir_norm)
       out.flagged_tabs[tid] = label                                  -- paint the tab amber
+      out.flagged_panes[fl.pane] = true                              -- tint the pane
       if tid ~= ctx.active_tab_id then
         if counts[label] == nil then order[#order + 1] = label end
         counts[label] = (counts[label] or 0) + 1
@@ -66,6 +69,22 @@ function M.decide(flags, ctx)
   for _, label in ipairs(order) do
     out.chips[#out.chips + 1] = { label = label, count = counts[label] }
   end
+  return out
+end
+
+-- Which panes to tint and which to clear this tick.
+--   flagged: {[pane_id]=true} from decide();  tinted: {[pane_id]=true} already tinted
+-- returns { tint = {pane_ids}, clear = {pane_ids} } (each sorted, for stable tests)
+-- Tint only on the transition, so the escape is not re-injected 4 times a second.
+function M.tint_plan(flagged, tinted)
+  local out = { tint = {}, clear = {} }
+  for pid in pairs(flagged) do
+    if not tinted[pid] then out.tint[#out.tint + 1] = pid end
+  end
+  for pid in pairs(tinted) do
+    if not flagged[pid] then out.clear[#out.clear + 1] = pid end
+  end
+  table.sort(out.tint); table.sort(out.clear)
   return out
 end
 

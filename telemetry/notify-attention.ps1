@@ -20,13 +20,21 @@ param(
 $ErrorActionPreference = 'SilentlyContinue'
 
 # --- resolve cwd + session id from the hook payload (stdin JSON) --------------
-$cwd = ''; $sid = ''
+$cwd = ''; $sid = ''; $busyAgents = 0
 try {
   $raw = [Console]::In.ReadToEnd()
   if ($raw) {
     $o   = ConvertFrom-Json $raw
     $cwd = [string]$o.cwd
     $sid = [string]$o.session_id
+    # Agents still in flight (the Stop payload's background_tasks; types subagent,
+    # workflow and teammate, a cloud session is not counted: it runs elsewhere). A status
+    # that is not a known finished word counts as running, so an unknown status
+    # holds the signal instead of firing early.
+    $doneWords = '^(completed|complete|done|failed|error|cancelled|canceled|killed|stopped|finished)$'
+    foreach ($t in @($o.background_tasks)) {
+      if ($t -and ([string]$t.type) -match 'agent|workflow|teammate' -and ([string]$t.status) -notmatch $doneWords) { $busyAgents++ }
+    }
   }
 } catch {}
 
@@ -47,7 +55,13 @@ if ($cwd) { $cwd = ($cwd -replace '\\', '/').TrimEnd('/') }
 $tmpNorm = ($env:TEMP -replace '\\', '/').TrimEnd('/').ToLower()
 $inTemp  = ($cwd -and $tmpNorm -and ($cwd.ToLower() -eq $tmpNorm -or $cwd.ToLower().StartsWith("$tmpNorm/")))
 
-if ($cwd -and $pane -and -not $inTemp) {
+# Hold a "stop" signal while this session's sub-agents are still running: the
+# session is not waiting on you yet. When the last one reports back the session
+# runs another turn, and that turn's Stop raises the flag (owner 2026-12-15).
+# Permission requests are never held.
+$held = ($Reason -eq 'stop' -and $busyAgents -gt 0)
+
+if ($cwd -and $pane -and -not $inTemp -and -not $held) {
   $repo = ($cwd -split '/')[-1]
   $dir  = Join-Path $wsDir 'attention'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
