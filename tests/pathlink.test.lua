@@ -168,6 +168,29 @@ do
   check('occurrences: pattern characters are literal', PL.occurrences({ 'a.md axmd' }, 'a.md') == 1)
 end
 
+-- span_candidates (wrapped-links/AC-1): a path with spaces, cut at a space by the wrap
+do
+  local whole = 'E:/Clips/26 08 W2/roller hooligans selfie.mp4'
+  local rows = { '  2. Twisties: E:/Clips/26 08 W2/roller hooligans ', '     selfie.mp4, from 3:00 to 5:10. See notes.md' }
+  local function has(groups, want)
+    for _, g in ipairs(groups) do for _, c in ipairs(g) do if c == want then return true end end end
+    return false
+  end
+  local fwd = PL.span_candidates(rows, 'E:/Clips/26 08 W2/roller')
+  check('span_candidates forward reaches the file ending over the row break', has(fwd, whole))
+  check('span_candidates forward tries the longest ending first',
+    fwd[1] and fwd[1][1] == whole .. ', from 3:00 to 5:10. See notes.md', fwd[1] and fwd[1][1])
+  check('span_candidates backward starts at the drive letter', has(PL.span_candidates(rows, 'selfie.mp4'), whole))
+  local cut = PL.span_candidates({ 'see D:/x/long-', '  name.md' }, 'D:/x/long-')
+  check('span_candidates also joins a mid-word break with nothing', has(cut, 'D:/x/long-name.md'))
+  check('span_candidates one group per place the text is seen',
+    #PL.span_candidates({ 'E:/a b/c.md', 'E:/a d/e.md' }, 'E:/a') == 2)
+  check('span_candidates skips the text inside a longer name',
+    #PL.span_candidates({ 'E:/a/on ramp.mp4 E:/b/onramp.mp4' }, 'ramp.mp4') == 1)
+  check('span_candidates no match or nil -> empty', #PL.span_candidates(rows, 'nope') == 0
+    and #PL.span_candidates(nil, 'a') == 0 and #PL.span_candidates(rows, '') == 0)
+end
+
 log[#log + 1] = ('---- %d passed, %d failed ----'):format(pass, fail)
 local f = io.open(OUT, 'w')
 if f then f:write(table.concat(log, '\n') .. '\n'); f:close() end

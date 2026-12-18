@@ -1420,8 +1420,13 @@ config.mouse_bindings = {
 -- Make bare Windows file paths (e.g. D:\repo\foo.ts:12) clickable too, on top of
 -- the built-in URL rules. The matched text is handed verbatim to open-uri below.
 config.hyperlink_rules = wezterm.default_hyperlink_rules()
+-- A folder name may hold single spaces when a later slash on the same row closes
+-- it ("E:/Clips/26 08 W2/roller"), and no file ending is needed: Claude Code
+-- prints no backticks and wraps a spaced path at a space, so this start is all a
+-- row can offer. open-uri finds the rest (spaced_file); the longer match also
+-- keeps two paths in one folder apart (wrapped-links/AC-1).
 table.insert(config.hyperlink_rules, {
-  regex  = [[[A-Za-z]:[\\/](?:[^\s"'<>|:*?]+[\\/])*[^\s"'<>|:*?]+\.[A-Za-z0-9]+(?::\d+(?::\d+)?)?]],
+  regex  = [[[A-Za-z]:[\\/](?:[^\s"'<>|:*?\\/]+(?: [^\s"'<>|:*?\\/]+)*[\\/])*[^\s"'<>|:*?\\/]*[^\s"'<>|:*?\\/.,;)](?::\d+(?::\d+)?)?]],
   format = '$0',
 })
 -- SECOND rule: paths inside backtick code-spans. The bare-path rule above excludes
@@ -1449,7 +1454,8 @@ table.insert(config.hyperlink_rules, {
 -- the relative shape too and open-uri resolves it below (pane cwd + ancestor
 -- walk, then a bounded fuzzy search).
 local REL_EXT = 'md|ts|tsx|js|jsx|mjs|cjs|py|ps1|psm1|lua|json|ya?ml|toml|css|' ..
-  'scss|html|sh|bash|cs|go|rs|java|kt|cpp|cc|c|h|hpp|sql|txt|csv|env|log'
+  'scss|html|sh|bash|cs|go|rs|java|kt|cpp|cc|c|h|hpp|sql|txt|csv|env|log|' ..
+  'mp4|mov|wav|mp3|jpe?g|png|pdf'  -- media: the second row of a wrapped clip path
 
 -- THIRD rule: backtick-wrapped, mirroring rule 2's own bounded-by-backticks
 -- shape. This is declared FIRST (and is what actually fires for `terminal.lua`
@@ -1599,12 +1605,29 @@ end
 -- A link Claude Code broke over two rows: the clicked half joined with its other
 -- half (PL.wrap_joins), read from the pane's last WRAP_SCAN_ROWS rows.
 local WRAP_SCAN_ROWS = 2000
-local function wrapped_links(pane, uri)
+local function pane_rows(pane)
   local ok, text = pcall(function() return pane:get_lines_as_text(WRAP_SCAN_ROWS) end)
-  if not ok or not text then return {}, 0, 0 end
+  if not ok or not text then return nil end
   local lines = {}
   for line in (text .. '\n'):gmatch('(.-)\r?\n') do lines[#lines + 1] = line end
+  return lines
+end
+local function wrapped_links(pane, uri)
+  local lines = pane_rows(pane)
+  if not lines then return {}, 0, 0 end
   return PL.wrap_joins(lines, uri), pane:get_dimensions().cols, PL.occurrences(lines, uri)
+end
+
+-- The whole path of a link with spaces in it (PL.span_candidates): the longest
+-- real file at each place the clicked text is seen, when they all name one file.
+local function spaced_file(pane, uri)
+  local real = {}
+  for _, group in ipairs(PL.span_candidates(pane_rows(pane), uri)) do
+    for _, c in ipairs(group) do
+      if PL.classify(c) == 'absolute' and file_exists(c) then real[#real + 1] = c; break end
+    end
+  end
+  return PL.sole(real)
 end
 
 -- The whole path of a wrapped file link: the joins that are real files, when
@@ -1642,7 +1665,10 @@ wezterm.on('open-uri', function(_window, pane, uri)
   end
   if kind == 'absolute' then
     local target = uri:gsub('^file://', ''):gsub('^/([A-Za-z]:)', '%1')  -- file:///D:/x → D:/x
-    if not file_exists((PL.split_suffix(target))) then target = wrapped_file(pane, target) or target end
+    -- Last resort the first word: the rule can take in prose after a path ("D:/a.md or b/c.md").
+    if not file_exists((PL.split_suffix(target))) then
+      target = wrapped_file(pane, target) or spaced_file(pane, target) or target:match('^%S+')
+    end
     open_in_vscode(target)
     return false
   end
@@ -1652,7 +1678,7 @@ wezterm.on('open-uri', function(_window, pane, uri)
   -- parent or ~/.claude (a bare README.md that is also printed elsewhere opens
   -- the local one); else the join; else the fuzzy search.
   local whole, certain = wrapped_file(pane, uri)
-  local resolved = (certain and whole) or resolve_relative_ref(pane, uri, true) or whole
+  local resolved = (certain and whole) or spaced_file(pane, uri) or resolve_relative_ref(pane, uri, true) or whole
     or resolve_relative_ref(pane, uri)
   if resolved then open_in_vscode(resolved) end
   return false  -- handled either way; never let WezTerm try to open a bare relative string itself

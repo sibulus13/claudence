@@ -117,6 +117,45 @@ function M.wrap_joins(lines, uri)
   return out
 end
 
+-- A path with spaces in it: the hyperlink rule underlines only a part, and the
+-- wrap cuts it at a space, so wrap_joins (one word glued to one word) cannot
+-- rebuild it. Returns one group per place `uri` is seen in the pane's rows; a
+-- group lists the possible whole paths, longest first: forward = the clicked
+-- text up to each later file ending (".ext"); backward = each earlier drive
+-- letter up to the clicked text. Each is offered with the row breaks read as a
+-- space and as nothing. The caller opens the first one that is a real file.
+-- shortcut: looks SPAN characters each way and reads every row break in one
+-- path the same way, upgrade when Claude Code emits OSC 8 links.
+local SPAN = 300
+function M.span_candidates(lines, uri)
+  local groups = {}
+  if not lines or not uri or uri == '' then return groups end
+  local rows = {}
+  for i, line in ipairs(lines) do rows[i] = line:match('^%s*(.-)%s*$') end
+  local text = table.concat(rows, '\n')
+  local from = 1
+  while true do
+    local s, e = text:find(uri, from, true)
+    if not s then break end
+    -- "ramp.mp4" inside "onramp.mp4" is another file's name, not the click
+    local inside = s > 1 and text:sub(s - 1, s - 1):match('[%w_./\\-]')
+    local raw = {}
+    local tail = text:sub(e + 1, e + SPAN)
+    for pos in tail:gmatch('%.%w+()') do table.insert(raw, 1, uri .. tail:sub(1, pos - 1)) end
+    local head = text:sub(math.max(1, s - SPAN), s - 1)
+    for pos in head:gmatch('()%f[%a]%a:[/\\]') do raw[#raw + 1] = head:sub(pos) .. uri end
+    local group = {}
+    for _, c in ipairs(raw) do
+      local spaced, glued = c:gsub('\n', ' '), c:gsub('\n', '')
+      group[#group + 1] = spaced
+      if glued ~= spaced then group[#group + 1] = glued end
+    end
+    if not inside then groups[#groups + 1] = group end
+    from = e + 1
+  end
+  return groups
+end
+
 -- Whether a forward join of a web link may be opened. A web link cannot be
 -- checked for existence, so the join is trusted only when wrapping must have cut
 -- it: the half sits alone on its row, that row reached the pane's column count
