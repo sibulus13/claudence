@@ -117,6 +117,15 @@ function M.wrap_joins(lines, uri)
   return out
 end
 
+-- The local path of an absolute link. A file URL (a markdown link Claude Code
+-- prints as a real hyperlink) is percent-encoded, so "%20" becomes a space;
+-- a plain path is returned as it is, a "%" in it is part of the name.
+function M.file_url_path(uri)
+  if not uri:match('^file:') then return uri end
+  local path = uri:gsub('^file://', ''):gsub('^/(%a:)', '%1')
+  return (path:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end))
+end
+
 -- A path with spaces in it: the hyperlink rule underlines only a part, and the
 -- wrap cuts it at a space, so wrap_joins (one word glued to one word) cannot
 -- rebuild it. Returns one group per place `uri` is seen in the pane's rows; a

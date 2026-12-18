@@ -191,6 +191,11 @@ do
     and #PL.span_candidates(nil, 'a') == 0 and #PL.span_candidates(rows, '') == 0)
 end
 
+-- file_url_path (wrapped-links/AC-1): a markdown link to a file with spaces arrives percent-encoded
+check('file_url_path decodes a file URL with spaces',
+  PL.file_url_path('file:///E:/a%20b/c%20-%20d.mp4') == 'E:/a b/c - d.mp4', PL.file_url_path('file:///E:/a%20b/c%20-%20d.mp4'))
+check('file_url_path leaves a plain path alone', PL.file_url_path('D:/x/100%20done.md') == 'D:/x/100%20done.md')
+
 log[#log + 1] = ('---- %d passed, %d failed ----'):format(pass, fail)
 local f = io.open(OUT, 'w')
 if f then f:write(table.concat(log, '\n') .. '\n'); f:close() end

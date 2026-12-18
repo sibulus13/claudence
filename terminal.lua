@@ -1664,7 +1664,7 @@ wezterm.on('open-uri', function(_window, pane, uri)
     return  -- not a local file reference → let WezTerm open it (browser, etc.)
   end
   if kind == 'absolute' then
-    local target = uri:gsub('^file://', ''):gsub('^/([A-Za-z]:)', '%1')  -- file:///D:/x → D:/x
+    local target = PL.file_url_path(uri)  -- file:///D:/a%20b → D:/a b
     -- Last resort the first word: the rule can take in prose after a path ("D:/a.md or b/c.md").
     if not file_exists((PL.split_suffix(target))) then
       target = wrapped_file(pane, target) or spaced_file(pane, target) or target:match('^%S+')
