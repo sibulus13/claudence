@@ -1624,7 +1624,10 @@ local function spaced_file(pane, uri)
   local real = {}
   for _, group in ipairs(PL.span_candidates(pane_rows(pane), uri)) do
     for _, c in ipairs(group) do
+      -- a percent-encoded copy of the path ("a%20b") has no spaces, so its rows glue back exactly
+      local plain = PL.file_url_path(c:match('^file:') and c or ('file:///' .. c))
       if PL.classify(c) == 'absolute' and file_exists(c) then real[#real + 1] = c; break end
+      if PL.classify(c) == 'absolute' and file_exists(plain) then real[#real + 1] = plain; break end
     end
   end
   return PL.sole(real)
@@ -1667,7 +1670,7 @@ wezterm.on('open-uri', function(_window, pane, uri)
     local target = PL.file_url_path(uri)  -- file:///D:/a%20b → D:/a b
     -- Last resort the first word: the rule can take in prose after a path ("D:/a.md or b/c.md").
     if not file_exists((PL.split_suffix(target))) then
-      target = wrapped_file(pane, target) or spaced_file(pane, target) or target:match('^%S+')
+      target = wrapped_file(pane, target) or spaced_file(pane, uri) or target:match('^%S+')
     end
     open_in_vscode(target)
     return false

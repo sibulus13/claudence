@@ -147,7 +147,9 @@ function M.span_candidates(lines, uri)
     local s, e = text:find(uri, from, true)
     if not s then break end
     -- "ramp.mp4" inside "onramp.mp4" is another file's name, not the click
+    -- a drive path right after "file:///" is that URL's own path, not a longer name
     local inside = s > 1 and text:sub(s - 1, s - 1):match('[%w_./\\-]')
+      and text:sub(math.max(1, s - 8), s - 1) ~= 'file:///'
     local raw = {}
     local tail = text:sub(e + 1, e + SPAN)
     for pos in tail:gmatch('%.%w+()') do table.insert(raw, 1, uri .. tail:sub(1, pos - 1)) end
