@@ -49,7 +49,7 @@ Every resource put in front of the owner for review (a Notion page or view, a pu
 - Outcome first, one clause per line, in plain complete words. To shorten, drop whole points, not words.
 - Give an ID, flag, command, file or acronym a short gloss on first use in the conversation, with the title first and the ID in parentheses: "**Cost-model the quarterly variant** (`MCD-T1`)". Don't gloss it again later.
 - When the owner uses a lay term, give the technical term inline in the same line.
-- Cite files as absolute forward-slash paths with a line number (`D:/repo/SaaS/cashcow/docs/X.md:1`); WezTerm links only drive-letter paths.
+- Cite files as absolute forward-slash paths with a line number (`D:/repo/SaaS/cashcow/docs/X.md:1`); WezTerm links only drive-letter paths. A path with a space in it is written as its file address with `%20` for each space (`file:///E:/Content/26%2008%20W1/filling%20gas.mp4`), because a raw path with spaces opens cut when it wraps (owner 2026-12-18).
 
 ## Problems
 For a problem, one line: root cause (or the symptom if none was found), the assumption made, the outcome, and the alternative or proposal.
