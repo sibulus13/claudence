@@ -35,6 +35,11 @@ dispatch is one mode.
   negative fixtures; owner quotes match their source verbatim; every cited local line holds (open each) and at
   least one web citation holds. Breaking only if the build would be impossible, wrong-headed, misleading to the
   owner or leaking private data; any other gap becomes a build amendment.
+  One round only (owner 2026-12-19): label every finding `blocking` or `non-blocking` and give one holistic verdict;
+  non-blocking findings are worded as rows for the spec's `## To consider`. Before starting, count the item's
+  `reviews/` records of kind design and the README's history: if a design review of this item already ran, do not
+  review again; return `design budget used: build with amendments` and name any hard blocker you can see at a glance
+  with the context the earlier reviewer lacked.
 - **code**: the implementation and its spec. Run the suite at the reviewed commit on a clean tree and quote the
   counts; recompute key results independently; mutate at least one new rule per AC on a temporary copy. Diff the
   work item against its locked version: every changed criterion or outcome maps to a Build amendments row whose test

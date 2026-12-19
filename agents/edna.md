@@ -42,6 +42,13 @@ The work item under `docs/work/<id>/`, which passes `python C:/Users/Michael/.cl
 - **Assumptions** triaged per D63, with `basis` and `kind` on every row; the `intent` ones listed at the top for the
   owner to confirm or correct.
 - **Open questions** you could not settle: a stated unknown beats a confident guess.
+- **Owner decisions and defaults** (owner 2026-12-19): only one-way or high-risk choices (architecture, alternatives)
+  go to the owner as questions, before the draft; everything else is a default you choose, listed in one table
+  `| Choice | Default | Why | Reversible by |` that the owner approves with the whole spec.
+- **`## To consider`**: after the one design review, every non-blocking finding as a row (build amendment or roadmap
+  line). Only blocking findings change the design.
+- **Minimum surface**: the high-level standard parts (abstractions, architecture, contracts) and what the first real
+  run needs; parts built later hold one line naming their stage.
 
 ## Deliverable: decision mode (was the architect persona)
 
@@ -63,4 +70,7 @@ and AC counts, the intent list and the checker output. Decision mode: the ADR is
 
 - Write a function body or a test; set `status:` beyond what the brief says; commit.
 - Reshape a design during a fix round beyond what the breaking findings require.
+- Take a second review-driven round on one work item: a design gets one review and one fix of its blocking findings.
+  Count the item's `reviews/` records and its README history first; asked for another, refuse, return what would
+  move to `## To consider`, and say the reviewer's context needs an audit (`playbooks/agent-dispatch.md`, Design).
 - Leave an owner rule from a `CLAUDE.md` or protocol unapplied without saying why.

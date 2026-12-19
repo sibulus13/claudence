@@ -61,17 +61,25 @@
   edit to the running build, because each edit invalidates work already done and resets review.
 - Split by the nesting rule before dispatch (more than 15 ACs means children). One implementer gets one child's
   context pack, not the whole tree.
-- **Design: one shot** (owner 2026-11-03, D60). Probe and adversary, then one draft; a design check only for flagged
-  T2 items or `public`/`revenue` repos (one parallel pass, one fix, no verify); then build. Design findings that do not
-  block implementation are build amendments, never another design round.
+- **Design: one shot, in four steps** (owner 2026-11-03, D60; restated by the owner 2026-12-19 after nine design rounds
+  on one item). (1) **Grill**: the owner decides every one-way or high-risk choice (architecture, alternatives) before
+  the draft, asked as questions with the choices and their cost (skill `grilling`). (2) **Draft**: the designer
+  proposes a default for everything else, listed in one table, plus the minimum surface for the first real run.
+  (3) **One review**, holistic: each finding is `blocking` (the build cannot start or would be wrong-headed, mislead
+  the owner, or leak data) or `non-blocking`. The designer fixes the blocking ones once; every non-blocking one goes
+  into the spec's `## To consider` section (a build amendment or a roadmap line). No verify review, no second design
+  review. (4) **The owner approves the whole spec once**: the grill answers, the defaults table, what the review
+  found. Then build. A hard blocker found later means the reviewer lacked context: audit what the reviewer was given
+  (log it in `$FLEET_DOCS/RETRO-QUEUE.md`), never add a design round. The main session files every review as a
+  record (`review_record.py write`), pass or fail, so the count is real.
 - **Only breaking findings loop** (owner rule 2026-11-02, D36; on the design side superseded by D60). A review blocks only on what breaks the application
   (code review) or makes the build impossible or wrong-headed (design review); every other finding is recorded and
   goes to the backlog or a build-time spec amendment (D37). A breaking finding is a **stage miss**: classify its cause
   (context not loaded, spec quality, test strength, approach), fix that cause upstream (a probe, a checker rule or a
   persona line, logged in `$FLEET_DOCS/RETRO-QUEUE.md`), then the stage gets one re-attempt; a second miss goes to
   Edna in decision mode. The tracked metric is first-attempt pass rate per stage.
-- Review budget, every size (GLOSSARY.md: Review budget), counted **per work item per review kind** (the design
-  review and the code review each have their own): one review, up to the unit's limit of fix rounds (default 2, D68), then one verify review of only
+- Review budget for **code** reviews, every size (GLOSSARY.md: Review budget), counted per work item (design reviews
+  follow the one-shot rule above: one review, no rounds): one review, up to the unit's limit of fix rounds (default 2, D68), then one verify review of only
   the fix diff. A `fix-first` from that verify review is the second one: a stop that goes to Edna in decision
   mode (`agents/edna.md`), who decides between redesign at another layer and cutting scope. This replaces the
   size-scaled 1/2/3 budget in `CYCLE.md`.
