@@ -42,9 +42,11 @@ apply, but each line still carries one fact. Sections in this order; leave out a
   "run for real"). At most 5; group the rest in one line.
 - `### Milestone`: the current milestone by name, what is done in it, what remains, then the next milestones on
   the roadmap in order, one line each.
-- `### Needs you`: every open decision, most blocking first. Each one restates its context, the choices, what each
-  choice costs or risks, and the recommendation. Never a bare pointer to an earlier message. At most 5 shown in
-  full; list the rest by name with a count.
+- `### Needs you`: every open decision, most blocking first. Write each one as if the owner reads about it for the
+  first time (owner 2026-12-18): what the thing is in one plain sentence, why the question exists now, the choices,
+  what each choice costs or risks, the recommendation, and a 📄 line with the persisted source (the spec, decision
+  row or code line where the question lives, absolute path with line number). Never a bare pointer to an earlier
+  message, never an ID without its meaning. At most 5 shown in full; list the rest by name with a count.
 - `### Outstanding`: open to-dos, running work with what it is waiting for, and risks.
 - `### Not verified`: anything stated above that rests on an unreviewed agent report, a summary, or an unrun path.
 - One 📄 line per doc or page the owner may want to open, with its absolute path or full URL.
