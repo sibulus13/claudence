@@ -9,15 +9,15 @@ flowchart LR
   subgraph After
     E1[designer] -->|item| B1[baseline]
     B1 -->|copy| G1[gate]
-    G1 -->|item| C1[checker + CK-50..57]
+    G1 -->|item| C1[checker + CK-50]
     G1 -->|paths| F1[add-only]
   end
 ```
 
 ## Components
 
-- spec-tooling: `review_record.py` (hash, baseline, diff), `spec_check.py` (the rules), `spec_gate.py` (the add-only
-  rule), plus the two scanner skips. One component: see [components.md](components.md#spec-tooling).
+- spec-tooling: `review_record.py` (hash, baseline), `spec_check.py` (CK-50), `spec_gate.py` (the add-only
+  rule), plus the repo-move skip. One component: see [components.md](components.md#spec-tooling).
 
 ## Lifecycle
 
@@ -46,24 +46,24 @@ sequenceDiagram
   R-->>D: copy staged
   D->>G: commit (locked)
   G->>C: STATIC check
-  C-->>G: CK-55, CK-56 pass
+  C-->>G: CK-50 pass
   G->>R: required_records
   R-->>G: fresh: accepted
 ```
 
-Crash and resume: `baseline` killed.
+Crash and resume: `baseline` killed after the rename.
 
 ```mermaid
 sequenceDiagram
   participant D as designer
   participant R as review_record
-  participant T as temp folder in git dir
+  participant I as item folder
   D->>R: baseline --item
-  R->>T: write blobs
-  Note over R: killed before rename
+  R->>I: rename temp to baseline/
+  Note over R: killed before the line
   D->>R: baseline --item (again)
-  R->>T: delete leftover, write again, rename
-  R-->>D: baseline/ staged
+  R->>I: untracked baseline/ hashes equal
+  R-->>D: line written, both staged
 ```
 
 Failure: a frozen file edited during the build.
@@ -77,5 +77,5 @@ sequenceDiagram
   G->>G: baseline_problem: HEAD path modified
   G-->>B: refused, frozen at hash8
   B->>C: spec_check (working tree)
-  C-->>B: CK-55 hash differs, names the file
+  C-->>B: CK-50 hash differs, names the file
 ```
