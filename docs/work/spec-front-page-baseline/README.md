@@ -27,7 +27,7 @@ flowchart LR
 ```
 
 **What changes.** Two parts. (1) The standard and the work-item template ask every new item to open its README with
-up to seven views, as H3s under `## Overview` (the layout weaver's node-lifecycle already uses): overview, call
+up to seven views, as H3s under `## Overview` (the layout weaver's node-lifecycle already uses, there with numbered titles; the standard's titles are the unnumbered ones and an optional `<n>. ` prefix is allowed): overview, call
 chains, function designs, data schema, state machine, user workflow, milestones with owner questions and status.
 This half is text only: no checker rule checks the layout until one real item has shipped with it. (2) At the first
 lock, `review_record.py baseline` copies the item into `baseline/` and writes its hash and date into the frontmatter.
@@ -131,7 +131,7 @@ Detail: [functional.md](functional.md#frnfr-delta)
 
 | Step | Done when | Window | Status | Evidence | Audit |
 |---|---|---|---|---|---|
-| M1 | AC-1 to AC-7 green; the standard text and template edits of `standard-delta.md` applied; the one-off fleet run shows no item changed result | 2026-12-23 to 2026-12-24, about 6 hours | not started | - | pending |
+| M1 | AC-1 to AC-7 green; the standard text and template edits of `standard-delta.md` applied; the one-off fleet run shows no item changed result | 2026-12-23 to 2026-12-24, 6 to 8 hours | not started | - | pending |
 | M2 | weaver `node-lifecycle` takes its baseline at its lock (opt-in by the line) and the owner opens `baseline/README.md` beside the live README | by 2026-12-31 | not started | - | pending |
 | AC-1 | - | - | not started | - | - |
 | AC-2 | - | - | not started | - | - |
@@ -191,8 +191,9 @@ Owner words (2026-12-22, session, through the coordinator, verbatim): "I would e
 high level function call chains, function call designs, data schema designs - propose what high level
 visualizations, lists, and info is required for a comprehensive spec, vs what should be backlinked as references from
 it. Lets also note the freezing of the initial spec, as well as provision another copy for the current progress as
-well as any scope creep or changes added on after the inital version", then "yes" to the proposal, and later "one
-checker rule, about half a day" for its size.
+well as any scope creep or changes added on after the inital version", then "yes" to the coordinator's proposal, whose text
+said "`spec_check.py` gains one rule" and "About half a day for the standard text and the checker rule" (the
+coordinator's words, not the owner's).
 
 After a lock, nobody can show today what was first approved and what changed since without searching git history
 (`C:/Users/Michael/.claude/skills/dark-factory/REFERENCE.md:1192`).
@@ -263,7 +264,7 @@ Approved with the whole spec. No one-way choice is left, so there is no owner qu
 
 | Choice | Default | Why | Reversible by |
 |---|---|---|---|
-| Size | the reviewer's cut: one checker rule (CK-50), one gate rule, one command, the hash change, text and template | the owner's "one checker rule, about half a day"; review finding 4 | the deferred list |
+| Size | the reviewer's cut: one checker rule (CK-50), one gate rule, one command, the hash change, text and template | the size in the proposal the owner said yes to (one rule, about half a day; the coordinator's words); review finding 4 | the deferred list |
 | Which items CK-50 binds | an item with a `baseline:` line, always; an item created on or after `BASELINE_FROM` (the ship day), from `spec-locked` | every existing item keeps passing, no backfill | the constant in `spec_check.py` |
 | Where the views go | H3s under `## Overview`; the required v2 sections stay in README below | locks under today's rules (review finding 1) | a later layout item |
 | Changes after lock | an item with a baseline uses `## Changes since baseline` (Date, Kind, Stage, Change, Why, Who asked, Test); others keep `## Build amendments`. No rule ties rows to the hash; Progress edits are never changes | one table per item; review finding 3 | the deferred rename |
@@ -309,6 +310,6 @@ layout and a baseline.
 | 4 | `review_record.py diff` | review recommended cut | build when `git diff --no-index` proves clumsy at M2 |
 | 5 | `context_catalog.py` skip of `baseline/` | review recommended cut | add if a catalog run lists frozen copies |
 | 6 | A committed regression snapshot of the fleet | review finding 2 | stays a one-off script run with counts only; never fleet data in this public repo |
-| 7 | The gate does not check that the baseline taken equals the content locked (a file edited after `baseline` and before the commit) | components.md FR-2 | the gate compares the staged live hash with the baseline hash on the commit that adds `baseline/` |
+| 7 | The References row for weaver's node-lifecycle cites a temporary agent worktree | README.md References | re-point to `D:/repo/Lib/weaver/docs/work/node-lifecycle/README.md` after its branch merges |
 | 8 | `created` could be moved backwards to leave `BASELINE_FROM` | `C:/Users/Michael/.claude/contracts/work-item.lifecycle.v1.json:1` | the gate pins `created` once the HEAD copy is past draft |
 | 9 | The tables at `skills/dark-factory/SPEC-STANDARD-V3.md:80-84,182` are already garbled | review finding 16 | repair in the rename item (row 3) |

@@ -36,7 +36,8 @@ Proposed: add the node `I --> BL[baseline/: frozen copy taken at the first lock]
 >
 > Per type: feature and integration, all six; refactor, Call chains, Function designs, Data schema, Milestones and
 > status; data-collection, Data schema and Milestones and status; bugfix, Milestones and status; research and
-> experiment, none. A v3 item may use the same H3s inside its one README.
+> experiment, none. A v3 item may use the same H3s inside its one README. A view title may carry an optional `<n>. `
+> number prefix.
 >
 > Back-linked, never on the front page: full signatures and failure modes (components.md), table definitions and
 > migration steps (data.md), acceptance criteria with tests and the outcome inventory (functional.md), trade-offs,
@@ -70,7 +71,9 @@ status` (Front page); the design reviewer checks it by hand."
 
 > ## Baseline
 >
-> At the first lock, after the design review, run `python ~/.claude/scripts/review_record.py baseline --item docs/work/<id>`.
+> In the lock commit, after the last fix round, run `python ~/.claude/scripts/review_record.py baseline --item docs/work/<id>`.
+> The gate refuses a first baseline whose hash differs from the content being locked; a baseline taken too early is
+> deleted (with its `baseline:` line) and retaken before the commit. A committed baseline is never retaken.
 > It copies every hashed file of the staged item into `baseline/`, writes
 > `baseline: {hash: "sha256:<hex>", date: "<day>"}` into the README frontmatter and stages both; a rerun after a crash
 > finishes or restarts the copy. The hash is the review records' content hash, which ignores `baseline/` and that
