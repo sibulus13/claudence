@@ -1,7 +1,7 @@
 ---
 id: spec-front-page-baseline
 type: feature
-status: draft
+status: spec-locked
 touches: [harness]
 layers:
   architecture: modified
