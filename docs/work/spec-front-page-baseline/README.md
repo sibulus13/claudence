@@ -131,8 +131,8 @@ Detail: [functional.md](functional.md#frnfr-delta)
 
 | Step | Done when | Window | Status | Evidence | Audit |
 |---|---|---|---|---|---|
-| M1 | AC-1 to AC-7 green; the standard text and template edits of `standard-delta.md` applied; the one-off fleet run shows no item changed result | 2026-12-23 to 2026-12-24, 6 to 8 hours | building | - | pending |
-| M2 | weaver `node-lifecycle` takes its baseline at its lock (opt-in by the line) and the owner opens `baseline/README.md` beside the live README | by 2026-12-31 | not started | - | pending |
+| M1 | AC-1 to AC-7 green; the standard text and template edits of `standard-delta.md` applied; the one-off fleet run shows no item changed result | 2026-12-23 to 2026-12-24, 6 to 8 hours | done: merged in `c60582f` on 2026-12-24, about 3 hours of build plus one fix round | code review `reviews/2026-12-25-code-148fb617.md` (pass) | pass |
+| M2 | weaver `node-lifecycle` takes its baseline at its lock (opt-in by the line) and the owner opens `baseline/README.md` beside the live README | by 2026-12-31 | baseline taken on 2026-12-24 with the new command (weaver commit `40120c2`); waiting for the owner to open it | CK-50 flagged a changed frozen file, then passed once restored | pending |
 | AC-1 | - | - | passing | `tests/test_baseline.py::test_hash_ignores_baseline` | - |
 | AC-2 | - | - | passing | `tests/test_baseline.py::test_take_baseline` | - |
 | AC-3 | - | - | passing | `tests/test_baseline.py::test_ck50_integrity` | - |
