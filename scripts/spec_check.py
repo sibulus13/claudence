@@ -25,6 +25,7 @@ import posixpath
 import re
 import subprocess
 import sys
+from datetime import date, datetime, timezone
 from functools import cached_property
 from pathlib import Path
 
@@ -52,7 +53,7 @@ AC_TYPES = {"feature", "integration", "bugfix", "refactor", "data-collection"}  
 L0_TYPES = {"feature", "integration", "data-collection"}  # types with a Capabilities section
 
 V3_STATIC = {"CK-V3-TIER", "CK-V3-OUT", "CK-V3-BUG", "CK-V3-DOC"}  # rules of the v3 profile (scripts/spec_v3.py)
-ALWAYS = {"CK-1", "CK-2", "CK-3", "CK-18", "CK-V3"}  # CK-V3: the v3 contract cannot be loaded
+ALWAYS = {"CK-1", "CK-2", "CK-3", "CK-18", "CK-50", "CK-V3"}  # CK-V3: the v3 contract cannot be loaded
 STATIC = ALWAYS | {f"CK-{n}" for n in (*range(4, 18), 19, 21, 22, 23, 47, 48, 49)} | V3_STATIC
 EXEC = STATIC | {"CK-20", "CK-24"}
 SHIPPED = EXEC | {"CK-25"}
@@ -64,6 +65,9 @@ PLACEHOLDER = re.compile(r"<(?:\.\.\.|[A-Za-z_][^<>]*)>|YYYY-MM-DD|\bEXAMPLE\b")
 EXEMPT_IN_CELL = re.compile(r"`[^`]*`|<br\s*/?>")  # inline code and line breaks are not placeholders (CK-19)
 NESTED_STUB = re.compile(r"^Nested spec: `?docs/work/([\w.-]+)/")
 ID_PART = re.compile(r"^[\w.-]+$")
+BASELINE_FROM = "2026-12-24"  # CK-50 (b): an item created on or after this day needs a baseline once locked
+BASELINE_LINE = re.compile(r'^baseline: \{hash: "(sha256:[0-9a-f]{64})", date: "(\d{4}-\d{2}-\d{2})"\}$')
+BASELINE_BOUND = ("spec-locked", "building", "shipped")  # CK-50 (b)
 
 
 class ToolError(RuntimeError):
@@ -105,6 +109,27 @@ class DiskTree(Tree):
 
     def exists(self, rel: str) -> bool:
         return (self.root / rel).exists()
+
+    def entries(self, prefix: str) -> list[tuple[str, str]]:
+        """(mode, path) of every file under `prefix`, sorted: `120000` for a symlink or junction, else `100644`."""
+        out = []
+        for dp, dns, fns in os.walk(self.root / prefix):
+            for name in [*dns, *fns]:
+                p = Path(dp) / name
+                link = p.is_symlink() or p.is_junction()
+                if link or p.is_file():
+                    out.append(("120000" if link else "100644", p.relative_to(self.root).as_posix()))
+            dns[:] = [d for d in dns if not ((Path(dp) / d).is_symlink() or (Path(dp) / d).is_junction())]
+        return sorted(out, key=lambda e: e[1])
+
+    def read_many(self, paths: list[str]) -> dict[str, bytes]:
+        return {p: (self.root / p).read_bytes() for p in paths}
+
+
+def baseline_lines(text: str | None) -> list[str]:
+    """The frontmatter lines at column 0 that open the `baseline` key (spec-front-page-baseline)."""
+    m = re.match(r"^---\r?\n(.*?)\r?\n---", text or "", re.S)
+    return [line.rstrip("\r") for line in m.group(1).split("\n") if line.startswith("baseline:")] if m else []
 
 
 def require_index_file() -> None:
@@ -437,6 +462,7 @@ def check_work_item(tree: Tree, readme: str, for_source_commit: bool = False,
     if item.fm_error:
         rep.err("CK-1", "README.md", item.fm_error)
         return rep.errors, rep.warnings
+    ck50(item, rep)  # v2 and v3 alike, so it runs before the v3 branch
     try:  # the one early branch: a `standard: 3` item is judged by the v3 profile and never by the v2 rules below
         v3 = work_item_schema.read_v3(item.text)
     except work_item_schema.V3Refusal as e:
@@ -509,6 +535,63 @@ def parsed(item: Item, name: str, fences: list[Fence]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- rules
+
+def ck50(item: Item, rep: Report) -> None:
+    """(a) a `baseline:` line is well formed, not dated after today, and its frozen copy hashes to it; (b) an item
+    created on or after BASELINE_FROM has one once locked (work item spec-front-page-baseline, FR-4)."""
+    lines = baseline_lines(item.text)
+    if not lines:
+        created = str(item.fm.get("created") or "")  # a missing or malformed `created` is CK-1's finding
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", created) and created >= BASELINE_FROM and item.status in BASELINE_BOUND:
+            rep.err("CK-50", "README.md", f"an item created on or after {BASELINE_FROM} needs a baseline once "
+                    f"`{item.status}`: run review_record.py baseline --item {item.dir}")
+        return
+    m = BASELINE_LINE.match(lines[0]) if len(lines) == 1 else None
+    if m is None:
+        rep.err("CK-50", "README.md", 'the `baseline:` key must be exactly one line '
+                '`baseline: {hash: "sha256:<64 hex>", date: "<YYYY-MM-DD>"}`')
+        return
+    digest, day = m.groups()
+    try:
+        taken = date.fromisoformat(day)
+    except ValueError:
+        rep.err("CK-50", "README.md", f"the baseline date `{day}` is not a real date")
+        return
+    if taken > datetime.now(timezone.utc).date():
+        rep.err("CK-50", "README.md", f"the baseline date `{day}` is after today")
+        return
+    folder = f"{item.dir}/baseline"
+    if not item.tree.is_file(f"{folder}/README.md"):
+        rep.err("CK-50", "README.md", "baseline/README.md does not exist: the frozen copy is missing")
+        return
+    import review_record  # lazy: review_record imports this module
+    try:
+        actual = review_record.content_hash(item.tree, folder)
+    except review_record.HashError as e:
+        actual = f"unhashable ({e})"
+    if actual != digest:
+        rep.err("CK-50", "README.md", f"{first_changed(item, folder) or 'baseline/'}: the frozen copy no longer "
+                f"hashes to {digest[7:15]}; restore it from the lock commit "
+                f"(git checkout <lock commit> -- {folder})")
+
+
+def first_changed(item: Item, folder: str) -> str | None:
+    """The first frozen file that differs from HEAD's copy, relative to the item; None when HEAD cannot tell."""
+    prefix = f"{folder}/"
+    try:
+        head = HeadTree(item.tree.root)
+        then = {p for _, p in head.entries(prefix)}
+        if not then or isinstance(item.tree, HeadTree):
+            return None
+        now = {p for _, p in item.tree.entries(prefix)}
+        odd = sorted(then ^ now)
+        if odd:
+            return odd[0][len(item.dir) + 1:]
+        old, new = head.read_many(sorted(then)), item.tree.read_many(sorted(now))
+    except (OSError, AttributeError):
+        return None
+    return next((p[len(item.dir) + 1:] for p in sorted(then) if old[p] != new[p]), None)
+
 
 def ck18(item: Item, rep: Report) -> None:
     if item.parent:

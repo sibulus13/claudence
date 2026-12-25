@@ -33,6 +33,7 @@ FRONTMATTER_BLOCK = re.compile(r"^---\r?\n(.*?)\r?\n---", re.S)
 ITEM_FILE = re.compile(r"^docs/work/(?!\.\.?/)([\w.-]+)/")
 WORK_ITEM = re.compile(r"^docs/work/(?!\.\.?/)[\w.-]+/README\.md$")
 REVIEW_RECORD = re.compile(r"^docs/work/(?!\.\.?/)[\w.-]+/reviews/[^/]+\.md$")
+FROZEN_FILE = re.compile(r"^docs/work/(?!\.\.?/)([\w.-]+)/baseline/(.+)$")
 RECORDED_STATES = ("spec-locked", "shipped")  # moves into these need a fresh passing review record (FR-8)
 REVERTS = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)
 IN_PROGRESS = ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
@@ -194,6 +195,67 @@ def removal_problem(changes: list[tuple[str, str, str]]) -> str | None:
     return None
 
 
+def frozen_files(tree: spec_check.GitTree) -> dict[str, dict[str, tuple[str, str]]]:
+    """Item id -> {path under baseline/: (mode, blob id)} for every frozen copy in `tree`."""
+    out: dict[str, dict[str, tuple[str, str]]] = {}
+    for mode, oid, path in tree.listing:
+        if m := FROZEN_FILE.match(path):
+            out.setdefault(m.group(1), {})[m.group(2)] = (mode, oid)
+    return out
+
+
+def baseline_problem(changes: list[tuple[str, str, str]], head: spec_check.GitTree,
+                     index: spec_check.GitTree) -> str | None:
+    """spec-front-page-baseline FR-5: a committed `baseline/` and its README `baseline:` line never change, except
+    when the whole item folder is renamed; a first baseline must hash to the item being locked."""
+    touched = {m.group(1) for _, old, new in changes for p in (old, new) if (m := ITEM_FILE.match(p))}
+    if not touched:
+        return None
+    then, now = frozen_files(head), frozen_files(index)
+    in_index = {m.group(1) for _, _, p in index.listing if (m := ITEM_FILE.match(p))}
+    renamed: dict[str, str] = {}  # old id -> new id of a whole-folder rename
+
+    def frozen(path: str, item_id: str) -> str:
+        stamp = spec_check.BASELINE_LINE.match(next(iter(spec_check.baseline_lines(
+            head.read(f"docs/work/{item_id}/README.md"))), ""))
+        return (f"{path}: baseline/ is frozen at {stamp.group(1)[7:15] if stamp else 'its lock'}; list the change "
+                "under Changes since baseline instead")
+
+    for item_id in sorted(touched & set(then)):
+        files, target = then[item_id], item_id
+        if item_id not in in_index:
+            target = next((o for o in sorted(set(now) - set(then)) if all(now[o].get(r) == v for r, v in files.items())),
+                          item_id)
+            renamed[item_id] = target
+        for rel, entry in sorted(files.items()):
+            if now.get(target, {}).get(rel) != entry:
+                return frozen(f"docs/work/{target}/baseline/{rel}", item_id)
+        if extra := sorted(set(now.get(target, {})) - set(files)):
+            return frozen(f"docs/work/{target}/baseline/{extra[0]}", item_id)
+    for item_id in sorted(touched):
+        line = spec_check.baseline_lines(head.read(f"docs/work/{item_id}/README.md"))
+        readme = f"docs/work/{renamed.get(item_id, item_id)}/README.md"
+        if line and spec_check.baseline_lines(index.read(readme)) != line:
+            return frozen(readme, item_id)
+    for item_id in sorted((touched & set(now)) - set(then) - set(renamed.values())):
+        item_dir = f"docs/work/{item_id}"
+        text = index.read(f"{item_dir}/README.md")
+        status, line = status_of(text), spec_check.baseline_lines(text)
+        stamp = spec_check.BASELINE_LINE.match(line[0]) if len(line) == 1 else None
+        locked = status in LIFECYCLE["states"] and \
+            LIFECYCLE["states"].index(status) >= LIFECYCLE["states"].index("spec-locked")
+        import review_record  # lazy (FR-11)
+        try:
+            fresh = stamp is not None and review_record.content_hash(index, item_dir) == stamp.group(1)
+        except review_record.HashError:
+            fresh = False
+        if not (locked and fresh):
+            return (f"{item_id}: retake the baseline from the content being locked (delete the uncommitted "
+                    f"{item_dir}/baseline, `git rm -r --cached` it if staged, remove the `baseline:` line, stage the "
+                    "README, then run review_record.py baseline again)")
+    return None
+
+
 def chain(frm: str, to: str, item_type: str) -> list[list[str]]:
     """The shortest run of lifecycle edges from `frm` to `to` ([] when equal or unreachable)."""
     edges = LIFECYCLE["edges"] + LIFECYCLE["typeEdges"].get(item_type, [])
@@ -331,10 +393,10 @@ def reason_to_reject(message: str, message_file: Path) -> str | None:
     root = Path(git("rev-parse", "--show-toplevel").strip())
     merging = any(Path(git("rev-parse", "--git-path", name).strip()).exists() for name in MERGING)
     changes = staged_changes()
-    removal = removal_problem(changes)  # first, on every branch
+    tree, readmes = spec_check.IndexTree(root), staged_readmes(changes)
+    removal = removal_problem(changes) or baseline_problem(changes, spec_check.HeadTree(root), tree)  # every branch
     if removal:
         return removal
-    tree, readmes = spec_check.IndexTree(root), staged_readmes(changes)
     lifecycle = lifecycle_problem(tree, readmes, merging) or merged_items_problem(tree, changes, readmes)  # every branch
     if lifecycle:
         return lifecycle

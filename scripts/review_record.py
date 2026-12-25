@@ -3,9 +3,11 @@
     python review_record.py hash   --item docs/work/<id> [--root <repo>]
     python review_record.py write  --item docs/work/<id> --kind <k> --reviewer <r> --report <file> [--verifies <record>]
     python review_record.py verify [--tree head|index] [--root <repo>]
+    python review_record.py baseline --item docs/work/<id> [--root <repo>]
 
 `hash` prints the content hash of the STAGED item (FR-1). `write` turns a reviewer's report file into
 `reviews/<date>-<kind>-<hash8>.md` and prints its path. `verify` lists every record as fresh, stale or invalid.
+`baseline` freezes the staged item into `baseline/` at its first lock (work item spec-front-page-baseline, FR-2).
 `content_hash` and `required_records` are the library entry points; the commit gate (spec_gate.py) calls
 `required_records` on the lock and ship moves.
 
@@ -26,8 +28,10 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -41,7 +45,7 @@ import spec_check  # noqa: E402
 
 CLAUDE = Path(__file__).resolve().parents[1]
 RECORD_SCHEMA = CLAUDE / "contracts" / "review-record.v1.json"
-EXCLUDED_DIRS = ("reviews", "evidence", "cycles")   # FR-1: first path segments that are not item content
+EXCLUDED_DIRS = ("reviews", "evidence", "cycles", "baseline")   # FR-1: first path segments that are not item content
 GENERATED = ("trace.jsonl", "drift.md")             # FR-1: generated files at the item root
 LINK_MODES = ("120000", "160000")                   # FR-2: symlink, gitlink
 BOM = b"\xef\xbb\xbf"
@@ -59,6 +63,8 @@ REVIEWED = re.compile(r"REVIEWED: (sha256:[0-9a-f]{64})")
 REVIEWED_COMMIT = re.compile(r"REVIEWED-COMMIT: ([0-9a-f]{7,40})")
 RECORD_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z]+-[0-9a-f]{8}(?:-(\d+))?\.md$")
 SHORT_ITEM_TYPES = ("research", "experiment")       # FR-8: these ship on a design-class record
+RENAME_TRIES = 5                                    # baseline: a virus scanner may hold the new folder open on Windows
+RENAME_WAIT_S = 0.2
 
 
 class RecordError(Exception):
@@ -109,15 +115,30 @@ def excluded(rel: str) -> bool:
     return rel.split("/", 1)[0] in EXCLUDED_DIRS or rel in GENERATED
 
 
-def without_status(text: str) -> str:
-    """The README text with its one frontmatter `status:` line (and that line's newline) removed."""
-    lines = text.split("\n")
+def frontmatter_close(lines: list[str]) -> int:
     if lines[0] != "---":
         raise HashError("README.md: the frontmatter must open with a first line that is exactly `---`")
     close = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
     if close is None:
         raise HashError("README.md: the frontmatter must close with a line that is exactly `---`")
-    hits = [i for i in range(1, close) if lines[i].startswith("status:")]
+    return close
+
+
+def without_baseline(text: str) -> str:
+    """The README text with its frontmatter `baseline: ` line removed (at most one: two is a HashError)."""
+    lines = text.split("\n")
+    marks = [i for i in range(1, frontmatter_close(lines)) if lines[i].startswith("baseline: ")]
+    if len(marks) > 1:
+        raise HashError(f"README.md: the frontmatter may hold one `baseline:` line, found {len(marks)}")
+    for i in marks:
+        del lines[i]
+    return "\n".join(lines)
+
+
+def without_status(text: str) -> str:
+    """The README text with its one frontmatter `status:` line and its `baseline:` line (and their newlines) removed."""
+    lines = without_baseline(text).split("\n")
+    hits = [i for i in range(1, frontmatter_close(lines)) if lines[i].startswith("status:")]
     if len(hits) != 1:
         raise HashError(f"README.md: the frontmatter needs exactly one `status:` line at column 0, found {len(hits)}")
     del lines[hits[0]]
@@ -365,12 +386,15 @@ def resolve_item(root: Path, given: str) -> str:
     return exact
 
 
-def require_staged(root: Path, item: str) -> None:
-    """FR-3: the hash in the reviewer's brief is the hash the gate will see, so hash inputs must be staged."""
+def require_staged(root: Path, item: str, *, allow_line: bool = False) -> None:
+    """FR-3: the hash in the reviewer's brief is the hash the gate will see, so hash inputs must be staged.
+    `allow_line`: a README whose only unstaged change is its `baseline:` line passes (an interrupted baseline run)."""
     out = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", item)
     dirty = []
     for entry in out.split("\0"):
         if entry and (entry[:2] == "??" or entry[1] != " ") and not excluded(entry[3:][len(item) + 1:]):
+            if allow_line and entry[:2] != "??" and entry[3:] == f"{item}/README.md" and only_line_unstaged(root, item):
+                continue
             dirty.append(entry[3:])
     if dirty:
         raise RecordError(f"stage the item first: {item} has unstaged or untracked changes ({', '.join(dirty[:3])})")
@@ -501,6 +525,116 @@ def link_record(folder: Path, base: str, content: bytes) -> Path:
         tmp.unlink(missing_ok=True)
 
 
+# ---------------------------------------------------------------- baseline (spec-front-page-baseline FR-2)
+
+def normalised(raw: bytes) -> str:
+    return raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").decode("utf-8")
+
+
+def only_line_unstaged(root: Path, item: str) -> bool:
+    """The README on disk equals the staged one once its `baseline:` line is removed."""
+    readme = f"{item}/README.md"
+    try:
+        disk = normalised((root / readme).read_bytes())
+        index = normalised(spec_check.IndexTree(root).read_many([readme])[readme])
+        return disk != index and without_baseline(disk) == index
+    except (OSError, UnicodeDecodeError, HashError):
+        return False
+
+
+def recorded(text: str | None) -> str | None:
+    """The hash of a README's one well-formed `baseline:` line, else None."""
+    lines = spec_check.baseline_lines(text)
+    m = spec_check.BASELINE_LINE.match(lines[0]) if len(lines) == 1 else None
+    return m.group(1) if m else None
+
+
+def hash_or_none(tree: spec_check.Tree, folder: str) -> str | None:
+    try:
+        return content_hash(tree, folder)
+    except HashError:
+        return None
+
+
+def with_line(raw: bytes, line: str) -> bytes:
+    """The README bytes with `line` inserted right after the frontmatter `status:` line, in that line's ending."""
+    m = re.search(rb"^status:[^\r\n]*(\r\n|\n|\r)", raw, re.M)
+    if m is None:
+        raise RecordError("README.md has no `status:` line to put the `baseline:` line after")
+    return raw[:m.end()] + line.encode("utf-8") + m.group(1) + raw[m.end():]
+
+
+def place(temp: Path, dest: Path) -> None:
+    """Rename the finished temp folder into the item; a held folder is retried, then a named failure."""
+    for attempt in range(1, RENAME_TRIES + 1):
+        try:
+            os.rename(temp, dest)
+            return
+        except PermissionError as e:
+            if attempt == RENAME_TRIES:
+                raise RecordError(f"the rename of {temp} to {dest} stayed locked after {RENAME_TRIES} tries ({e}); "
+                                  "nothing was written to the item and the next run deletes the temp folder") from e
+            time.sleep(RENAME_WAIT_S)
+
+
+def take_baseline(root: Path, item: str, today: str) -> tuple[str, list[str], str | None]:
+    """FR-2: copy every hashed file of the staged item into `<item>/baseline/`, add the `baseline:` line, stage both.
+    A rerun after a kill finishes the job or starts over; a taken baseline is never retaken."""
+    readme, frozen, dest = f"{item}/README.md", f"{item}/baseline", root / item / "baseline"
+    out = Path(git(root, "rev-parse", "--git-path", "spec-baseline").strip())
+    temp = (out if out.is_absolute() else root / out) / posixpath.basename(item)
+    if temp.exists():  # (a) a run killed while writing the copy
+        shutil.rmtree(temp)
+        print(f"review_record: deleted the temp folder {temp} left by an interrupted run", file=sys.stderr)
+    index = spec_check.IndexTree(root)
+    staged_hash = recorded(index.read(readme))
+    in_index = bool(index.entries(f"{frozen}/"))
+    if staged_hash and in_index and hash_or_none(index, frozen) == staged_hash:  # (b)
+        raise RecordError(f"{item}: the baseline is already taken ({staged_hash[7:15]}); a baseline is never retaken")
+    require_staged(root, item, allow_line=True)
+    live = content_hash(index, item)
+    disk = (root / readme).read_bytes()
+    note = "finished an interrupted run"
+    staged_copy = in_index and only_line_unstaged(root, item) and \
+        recorded(disk.decode("utf-8", "replace")) == live == hash_or_none(index, frozen)  # (d): only `git add` is left
+    if dest.exists() and not in_index:  # (c) killed after the rename
+        if hash_or_none(spec_check.DiskTree(root), frozen) != live:
+            raise RecordError(f"{frozen} is not a copy of the staged item: delete {frozen} and run again")
+        on_disk = recorded(disk.decode("utf-8", "replace"))
+        if on_disk is None:
+            (root / readme).write_bytes(with_line(disk, baseline_line(live, today)))
+        elif on_disk != live:
+            raise RecordError(f"{readme}: its `baseline:` line names {on_disk[7:15]}, not the staged item: remove the "
+                              f"line, delete {frozen} and run again")
+    elif not staged_copy:  # (e) a fresh run
+        require_staged(root, item)
+        if spec_check.baseline_lines(index.read(readme)):
+            raise RecordError(f"{readme} already has a `baseline:` line: remove it (and any {frozen}) and run again")
+        if dest.exists() or in_index:
+            raise RecordError(f"{frozen} exists but is not a copy of the staged item: delete it (`git rm -r --cached` "
+                              "if staged) and run again")
+        prefix = f"{item}/"
+        paths = [p for _, p in index.entries(prefix) if not excluded(p[len(prefix):])]
+        blobs = index.read_many(paths)
+        for p in paths:
+            target = temp / p[len(prefix):]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(blobs[p])
+        place(temp, dest)
+        (root / readme).write_bytes(with_line(blobs[readme], baseline_line(live, today)))
+        note = None
+    git(root, "add", "--", frozen, readme)
+    after = spec_check.IndexTree(root)
+    if content_hash(after, item) != live or content_hash(after, frozen) != live:
+        raise RecordError(f"{item}: the staged baseline does not hash to the staged item ({live[7:15]})")
+    written = sorted(p for _, p in after.entries(f"{frozen}/"))
+    return live, [*written, readme], note
+
+
+def baseline_line(digest: str, day: str) -> str:
+    return f'baseline: {{hash: "{digest}", date: "{day}"}}'
+
+
 def cmd_verify(root: Path, which: str) -> int:
     """FR-9: fresh, stale or invalid for every record on disk, judged against the chosen tree."""
     tree = spec_check.HeadTree(root) if which == "head" else spec_check.IndexTree(root)
@@ -545,11 +679,16 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--verifies")
     v = sub.add_parser("verify", parents=[common], help="list every record as fresh, stale or invalid")
     v.add_argument("--tree", choices=("head", "index"), default="head")
+    b = sub.add_parser("baseline", parents=[common], help="freeze the staged item into baseline/ at its first lock")
+    b.add_argument("--item", required=True)
     args = parser.parse_args(argv)
     try:
         root = args.root or Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
         if args.command == "hash":
             print(cmd_hash(root, args.item))
+        elif args.command == "baseline":
+            digest, written, note = take_baseline(root, resolve_item(root, args.item), now().strftime("%Y-%m-%d"))
+            print("\n".join([digest, *written, *([note] if note else [])]))
         elif args.command == "write":
             print(cmd_write(root, args.item, args.kind, args.reviewer, args.report, args.verifies)
                   .relative_to(root).as_posix())

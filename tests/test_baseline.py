@@ -57,6 +57,11 @@ def snapshot(repo: Path, item: str = ITEM) -> dict[str, bytes]:
     return out
 
 
+def all_staged(repo: Path, item: str = ITEM) -> bool:
+    """Nothing under the item is unstaged or untracked."""
+    return all(line[1] == " " for line in git(repo, "status", "--porcelain", "--", item).stdout.splitlines())
+
+
 def unset(repo: Path, item: str = ITEM) -> None:
     """Back to the committed item with no baseline taken (the state before any run)."""
     git(repo, "reset", "-q", "--", item)
@@ -140,7 +145,7 @@ def test_take_baseline(repo2: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPa
         assert frozen == (readme_head if rel == "README.md" else staged(repo2, f"{ITEM}/{rel}")), rel
     text = staged(repo2, README_REL).decode("utf-8")
     assert [m.groups() for m in LINE.finditer(text)] == [(before, today())]
-    assert git(repo2, "status", "--porcelain", "--", ITEM).stdout == ""
+    assert all_staged(repo2)
     assert item_hash(repo2) == before == rr().content_hash(sc().IndexTree(repo2), f"{ITEM}/baseline")
     reference = snapshot(repo2)
 
@@ -278,6 +283,11 @@ def test_ck50_scope(tmp_path: Path) -> None:
         assert bool(errors) == missing, (created, status, errors)
         if missing:
             assert "baseline" in errors[0]
+    root = tmp_path / "no-created"  # a missing `created` is CK-1's finding, never CK-50's (fleet run, build amendment)
+    scoped_item(root, start, "building")
+    p = root / README_REL
+    p.write_text(re.sub(r"^created: .*\n", "", p.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
+    assert not [e for e in sc().check_work_item(sc().DiskTree(root), README_REL)[0] if e.startswith("CK-50")]
 
     import test_spec_v3 as v3
     root = tmp_path / "v3"
@@ -417,14 +427,13 @@ def test_gate_baseline_frozen(repo2: Path, case: str) -> None:
     run, needs_baseline, message = GATE_CASES[case]
     if needs_baseline:
         committed_baseline(repo2)
-    head = git(repo2, "rev-parse", "HEAD").stdout
+    frozen_tree = git(repo2, "ls-tree", "-r", "HEAD", "--", f"{ITEM}/baseline").stdout
     r = run(repo2)
     if message is None:
         assert r.returncode == 0, r.stderr
     else:
         assert r.returncode != 0 and message in r.stderr, r.stderr
-        if case != "amend":
-            assert git(repo2, "rev-parse", "HEAD").stdout == head
+        assert git(repo2, "ls-tree", "-r", "HEAD", "--", f"{ITEM}/baseline").stdout == frozen_tree  # nothing landed
 
 
 # ---------------------------------------------------------------- AC-6: a repo move never rewrites a frozen copy

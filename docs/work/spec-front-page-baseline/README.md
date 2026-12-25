@@ -131,15 +131,15 @@ Detail: [functional.md](functional.md#frnfr-delta)
 
 | Step | Done when | Window | Status | Evidence | Audit |
 |---|---|---|---|---|---|
-| M1 | AC-1 to AC-7 green; the standard text and template edits of `standard-delta.md` applied; the one-off fleet run shows no item changed result | 2026-12-23 to 2026-12-24, 6 to 8 hours | not started | - | pending |
+| M1 | AC-1 to AC-7 green; the standard text and template edits of `standard-delta.md` applied; the one-off fleet run shows no item changed result | 2026-12-23 to 2026-12-24, 6 to 8 hours | building | - | pending |
 | M2 | weaver `node-lifecycle` takes its baseline at its lock (opt-in by the line) and the owner opens `baseline/README.md` beside the live README | by 2026-12-31 | not started | - | pending |
-| AC-1 | - | - | not started | - | - |
-| AC-2 | - | - | not started | - | - |
-| AC-3 | - | - | not started | - | - |
-| AC-4 | - | - | not started | - | - |
-| AC-5 | - | - | not started | - | - |
-| AC-6 | - | - | not started | - | - |
-| AC-7 | - | - | not started | - | - |
+| AC-1 | - | - | passing | `tests/test_baseline.py::test_hash_ignores_baseline` | - |
+| AC-2 | - | - | passing | `tests/test_baseline.py::test_take_baseline` | - |
+| AC-3 | - | - | passing | `tests/test_baseline.py::test_ck50_integrity` | - |
+| AC-4 | - | - | passing | `tests/test_baseline.py::test_ck50_scope` | - |
+| AC-5 | - | - | passing | `tests/test_baseline.py::test_gate_baseline_frozen` | - |
+| AC-6 | - | - | passing | `tests/test_baseline.py::test_repoint_skips_baseline` | - |
+| AC-7 | - | - | passing | `tests/test_baseline.py::test_template_front_page_locks` | - |
 
 Owner questions: none.
 
@@ -313,3 +313,20 @@ layout and a baseline.
 | 7 | The References row for weaver's node-lifecycle cites a temporary agent worktree | README.md References | re-point to `D:/repo/Lib/weaver/docs/work/node-lifecycle/README.md` after its branch merges |
 | 8 | `created` could be moved backwards to leave `BASELINE_FROM` | `C:/Users/Michael/.claude/contracts/work-item.lifecycle.v1.json:1` | the gate pins `created` once the HEAD copy is past draft |
 | 9 | The tables at `skills/dark-factory/SPEC-STANDARD-V3.md:80-84,182` are already garbled | review finding 16 | repair in the rename item (row 3) |
+
+## Build amendments
+
+| Stage | Change or discovery | Why (what exposed it) | Test |
+|---|---|---|---|
+| implement | The first-baseline gate rule skips the new folder of a whole-folder rename; FR-5 says so | design verify note 1; with the exclusion removed, the folder-rename case went red with the retake message | tests/test_baseline.py::test_gate_baseline_frozen |
+| implement | functional.md outcome row "replayed by amend or cherry-pick" corrected: a cherry-pick does not run the commit-msg hook (git's githooks page: commit-msg is invoked by `git commit` and `git merge`), so CK-50 catches it | design verify note 2; not run in a temp repo (the shell guard refuses a `git init` outside a theme folder) | none: text correction |
+| implement | The FR-5 retake steps say "stage the README", and the gate's retake message lists the steps | design verify note 3 | tests/test_baseline.py::test_gate_baseline_frozen |
+| implement | `## Front page` sits before `## Outcome inventory`, not right after "Required headings per type" (an H3 under "Folder layout"): an H2 there would re-parent the L0 to L3 H3s | the standard's heading structure | none: placement only |
+| implement | AC-7 binds the template by its heading outline: the fixture `tests/fixtures/baseline/valid/front-page/README.md` is the template with its placeholders filled, and the test asserts both outlines are equal before it checks the fixture | "placeholders filled from a fixture" needs a filled copy | tests/test_baseline.py::test_template_front_page_locks |
+| implement | Template: the context diagram moved under `## Overview`, the multi-package milestone flowchart dropped (the Progress table replaces it), the Overview comment applies to every item | Edit 2 ("a new item's README opens with `## Overview`") with Edit 8 | tests/test_baseline.py::test_template_front_page_locks |
+| implement | The rename is tried 5 times in all, 200 ms apart (not 1 try plus 5 retries) | FR-2 "retry up to 5 times" against the outcome row "after 5 tries"; AC-2's 2 and 6 errors hold either way | tests/test_baseline.py::test_take_baseline |
+| implement | `BASELINE_FROM = "2026-12-24"`, the build day; set it to the merge day if the merge lands later | the ship day is not known at build time | tests/test_baseline.py::test_ck50_scope |
+| implement | CK-50 names the changed file by comparing with HEAD's frozen copy; with no HEAD copy (uncommitted, or no git repo) it names `baseline/` | FR-4 "when it can tell" | tests/test_baseline.py::test_ck50_integrity |
+| implement | The first commit set `building` together with the red tests: CK-20 at `building` needs the cited test file to exist | the commit gate | none: commit order only |
+| implement | A worktree needs `node_modules` (here a junction to the main checkout's), or every test that runs `spec_check` fails closed (105 of 320 before the junction) | environment | none: environment |
+| implement | CK-50 (b) binds only an item whose `created` is a `YYYY-MM-DD` string; a missing or malformed `created` stays CK-1's finding | the one-off fleet run: 30 items without `created` gained a CK-50 error (`str(None)` sorts after the date) | tests/test_baseline.py::test_ck50_scope |
