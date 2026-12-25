@@ -50,6 +50,7 @@ flowchart TD
   I --> DA[data.md: L2 data + contracts]
   I --> FU[functional.md: FR delta + L3 AC table]
   I --> EV[evidence/]
+  I --> BL[baseline/: frozen copy taken at the first lock]
 ```
 
 Work items stay at `docs/work/<id>/` (Catwalk already reads this path). `<id>` = folder name = frontmatter `id` = the string tests cite.
@@ -142,6 +143,36 @@ FR delta (v1), then `## Acceptance criteria` with exactly this header:
 - For bugfix and refactor the same table lives in README under `## Acceptance criteria`, and `Traces` may be `-`.
 - At most 15 AC rows per work item (CK-23).
 
+## Front page (guidance; not checked yet)
+
+A new item's README opens with `## Overview`: a system diagram and a short summary readable alone, then the views
+below as H3s, in this order. Each view holds at most one Mermaid diagram (Call chains: one per path) and at most one
+table, and ends with one line `Detail: [file](file#anchor)` to its layer file. A view that cannot occur is one line
+`n/a: <reason>`. The required H2s of the type (References, Operating envelope, Purpose and the rest) follow, as today.
+
+| View (H3, exact) | Diagram | Table | Detail in |
+|---|---|---|---|
+| `Call chains` | `flowchart` or one `sequenceDiagram` per path | `\| Path \| Calls in order \| Ends in \|`, rows `normal`, `crash and resume`, `failure` | architecture.md#call-chains |
+| `Function designs` | optional | `\| Function \| Inputs \| Output \| Writes \| Fails how \|`, one row per public function | components.md#interface |
+| `Data schema` | `erDiagram` or `classDiagram` | `\| Object \| Field \| Type \| Required \| Written by \|`, one row per field of each new or changed object | data.md#schema |
+| `State machine` | `stateDiagram-v2` | optional `\| State \| Entered when \| Leaves to \|` | architecture.md#lifecycle |
+| `User workflow` | `flowchart` | optional | functional.md |
+| `Milestones and status` | optional | the Progress table, then the owner questions (a table or a numbered list, or "none") | functional.md#acceptance-criteria |
+
+Per type: feature and integration, all six; refactor, Call chains, Function designs, Data schema, Milestones and
+status; data-collection, Data schema and Milestones and status; bugfix, Milestones and status; research and
+experiment, none. A v3 item may use the same H3s inside its one README. A view title may carry an optional `<n>. `
+number prefix.
+
+Back-linked, never on the front page: full signatures and failure modes (components.md), table definitions and
+migration steps (data.md), acceptance criteria with tests and the outcome inventory (functional.md), trade-offs,
+patterns and research sources (their README sections below the views), review records (reviews/).
+
+**Progress table**, header exactly `| Step | Done when | Window | Status | Evidence | Audit |`: one row per `M<n>` and
+per `AC-n`; Status `not started`, `building` or `passing`; `passing` needs Evidence; Audit on an M row is `pending`,
+`approved <date>` or `accepted: <reason>` (the milestone audit below), `-` on an AC row. It carries the Milestones
+table of Work breakdown for an item that has these views. Updating it is status, never a change since baseline.
+
 ## Outcome inventory [adopted 2026-11-02; checker rule lands with work item `outcome-inventory`]
 
 The single definition used by `agents/edna.md` (Edna, the designer) and `agents/reviewer.md` (its adversary and design modes) (owner decisions
@@ -176,9 +207,29 @@ Stage is `implement`, `refactor` or `qa` (owner 2026-11-07: all three record wha
 - Amendments add or tighten FR text, ACs, Outcome inventory rows and examples; a loosening is allowed only to close a
   loophole against the design's intent and its row starts `loosens:`. They never delete an AC, change `status:`,
   touch `reviews/`, or change the approach (another layer or contract): that goes back to design.
-- Every change to the spec after its lock has a row: the code review diffs the item against its content at the lock
+- Every change to the spec after its lock has a row: the code review diffs the item against `baseline/` when it
+  exists (`git diff --no-index`, the Milestones and status view excluded), else against its content at the lock
   commit, and an unlisted change is a breaking finding.
 - The code review at ship judges every row; the ship needs a fresh review of the amended content (ADR 0001).
+
+**An item with a baseline** lists every change to the spec after its lock under `## Changes since baseline`
+instead, header exactly `| Date | Kind | Stage | Change | Why (what exposed it) | Who asked | Test |`, Kind
+`scope added`, `scope cut` or `correction`, the other rules as above. Progress updates are not rows. Until the
+writers (the `spec-deltas` skill, the implementer and reviewer personas) are updated, a row they add under
+`Build amendments` in such an item is moved by the parent at ship. Items without a baseline keep `Build amendments`.
+
+## Baseline
+
+In the lock commit, after the last fix round, run `python ~/.claude/scripts/review_record.py baseline --item docs/work/<id>`.
+The gate refuses a first baseline whose hash differs from the content being locked; a baseline taken too early is
+deleted (with its `baseline:` line) and retaken before the commit. A committed baseline is never retaken.
+It copies every hashed file of the staged item into `baseline/`, writes
+`baseline: {hash: "sha256:<hex>", date: "<day>"}` into the README frontmatter and stages both; a rerun after a crash
+finishes or restarts the copy. The hash is the review records' content hash, which ignores `baseline/` and that
+line, so the lock's design record stays fresh. `baseline/` and the line are never edited: CK-50 recomputes the hash
+and the commit gate refuses any change to a committed baseline file or line, except a rename of the whole item
+folder. A reopen and relock keeps the first baseline. Required for items created on or after `BASELINE_FROM`
+(`scripts/spec_check.py`); any older item may opt in.
 
 ## README.md frontmatter (machine-read by Catwalk) [v2: extended]
 
@@ -317,7 +368,7 @@ Generating the dependency-cruiser config from the table, as Foreman's `gen-archi
 ### Milestones
 A milestone `M<n>` is the set of packages with that milestone value. Exit condition: every AC listed for those packages is green, the integration cycle's contract tests pass for every contract they provide or consume (REFERENCE section 3 step 5), and the isolation run passes for each package. Every package depends only on packages in strictly earlier milestones, so packages in one milestone are independent and can be dispatched in parallel worktrees. Milestones are contiguous from `M1`. The checker validates the structure and runs no tests.
 
-**Owner audit at each milestone** (owner 2026-12-19). A milestone is a chunk the owner can see or use, with its definition of done fixed in the spec before the build. The README carries `## Milestones`, one row per `M<n>`, header exactly: `| Milestone | The owner can see or do | Expected (mock or behaviour, linked) | Evidence to show | Audit |`. `Evidence to show` is a real run, a demo video or a before/after screenshot pair on real data; `Audit` holds `pending`, or the date with `approved`, or each deviation with `fixed` or `accepted: <reason>`. Green tests do not close a milestone: the next milestone does not start until the Audit cell is closed. Size the chunks so each can be judged in one sitting. For a large item the first milestone is the contract package (Contract rules 6): once its audit closes the contracts are frozen, and every later package builds against them in parallel. Hand-over to the automatic workflow (Foreman children generated from the Work breakdown, open question 6) is checked only after one item has gone through its milestones by hand; until then the main session dispatches each milestone. Not yet checked by `spec_check.py`: the design reviewer checks the table by hand.
+**Owner audit at each milestone** (owner 2026-12-19). A milestone is a chunk the owner can see or use, with its definition of done fixed in the spec before the build. The README carries `## Milestones`, one row per `M<n>`, header exactly: `| Milestone | The owner can see or do | Expected (mock or behaviour, linked) | Evidence to show | Audit |`. `Evidence to show` is a real run, a demo video or a before/after screenshot pair on real data; `Audit` holds `pending`, or the date with `approved`, or each deviation with `fixed` or `accepted: <reason>`. Green tests do not close a milestone: the next milestone does not start until the Audit cell is closed. Size the chunks so each can be judged in one sitting. For a large item the first milestone is the contract package (Contract rules 6): once its audit closes the contracts are frozen, and every later package builds against them in parallel. Hand-over to the automatic workflow (Foreman children generated from the Work breakdown, open question 6) is checked only after one item has gone through its milestones by hand; until then the main session dispatches each milestone. Not yet checked by `spec_check.py`: the design reviewer checks the table by hand. An item with the front-page views carries this as the Progress table of `### Milestones and status` (Front page); the design reviewer checks it by hand.
 
 ### Context packs (minimum context per agent) [v2]
 An agent receives exactly two things: a short holistic overview and its own boundary.
@@ -376,6 +427,7 @@ Interface: `spec_check.py <path/to/README.md> [--root <repo>] [--for-source-comm
 - SHIPPED = {`shipped`}: EXEC + CK-25.
 - `draft`: ALWAYS only (placeholders and missing sections are allowed).
 - `--for-source-commit` adds CK-26.
+- CK-50 runs at every status; part (b) binds from `spec-locked`.
 
 | Rule | Check | Tier |
 |---|---|---|
@@ -408,6 +460,7 @@ Interface: `spec_check.py <path/to/README.md> [--root <repo>] [--for-source-comm
 | CK-47 | the leading sections: present (a missing one is a warning, an error under `--require-sections`, which the lifecycle gate passes from spec-locked on) and, when present, the first H2s after an optional `Overview`, References then Operating envelope | STATIC |
 | CK-48 | References: exactly two tables (Local, Web), exact headers, at least one row each, LocalRefRow and WebRefRow cells; every cited local `path.ext:line` resolves (error at spec-locked and building, warning at shipped) | STATIC |
 | CK-49 | Operating envelope: exact header, at least one row, EnvelopeRow cells (typed observed pointer; `keep`, `refuse`, `flag` or `defer` outcome); cited local lines resolve | STATIC |
+| CK-50 | (a) a `baseline:` line matches its regex, its date is real and not after today, `baseline/README.md` exists and the recomputed hash equals the recorded one; (b) an item created on or after `BASELINE_FROM`, past draft, has the line. v2 and v3 | ALWAYS (b: STATIC) |
 
 No rule inspects the git branch (the experiment-on-main constraint is expressed by CK-3 instead). No rule runs tests.
 

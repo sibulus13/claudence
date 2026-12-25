@@ -33,6 +33,7 @@ FRONTMATTER_BLOCK = re.compile(r"^---\r?\n(.*?)\r?\n---", re.S)
 ITEM_FILE = re.compile(r"^docs/work/(?!\.\.?/)([\w.-]+)/")
 WORK_ITEM = re.compile(r"^docs/work/(?!\.\.?/)[\w.-]+/README\.md$")
 REVIEW_RECORD = re.compile(r"^docs/work/(?!\.\.?/)[\w.-]+/reviews/[^/]+\.md$")
+FROZEN_FILE = re.compile(r"^docs/work/(?!\.\.?/)([\w.-]+)/baseline/(.+)$")
 RECORDED_STATES = ("spec-locked", "shipped")  # moves into these need a fresh passing review record (FR-8)
 REVERTS = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)
 IN_PROGRESS = ("MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
@@ -194,6 +195,77 @@ def removal_problem(changes: list[tuple[str, str, str]]) -> str | None:
     return None
 
 
+def frozen_files(tree: spec_check.GitTree) -> dict[str, dict[str, tuple[str, str]]]:
+    """Item id -> {path under baseline/: (mode, blob id)} for every frozen copy in `tree`."""
+    out: dict[str, dict[str, tuple[str, str]]] = {}
+    for mode, oid, path in tree.listing:
+        if m := FROZEN_FILE.match(path):
+            out.setdefault(m.group(1), {})[m.group(2)] = (mode, oid)
+    return out
+
+
+def baseline_problem(changes: list[tuple[str, str, str]], head: spec_check.GitTree, index: spec_check.GitTree,
+                     merged: spec_check.GitTree | None = None) -> str | None:
+    """spec-front-page-baseline FR-5: a committed `baseline/` and its README `baseline:` line never change, except
+    when the whole item folder is renamed; a first baseline must hash to the item being locked. In a merge
+    (`merged` is MERGE_HEAD) a baseline MERGE_HEAD holds is frozen as if HEAD held it, and a merge never adds one."""
+    touched = {m.group(1) for _, old, new in changes for p in (old, new) if (m := ITEM_FILE.match(p))}
+    if not touched:
+        return None
+    for _, _, new in changes:
+        if (m := re.match(r"^docs/work/[\w.-]+/([^/]+)/", new)) and m.group(1) != "baseline" \
+                and m.group(1).lower() == "baseline":
+            return f"{new}: folder `{m.group(1)}` differs from `baseline` only in letter case"
+    then, now = frozen_files(head), frozen_files(index)
+    other = frozen_files(merged) if merged is not None else {}
+    side = {i: merged for i in other if i not in then}  # item id -> the tree whose baseline line counts
+    then.update({i: other[i] for i in side})
+    in_index = {m.group(1) for _, _, p in index.listing if (m := ITEM_FILE.match(p))}
+    renamed: dict[str, str] = {}  # old id -> new id of a whole-folder rename
+
+    def frozen(path: str, item_id: str) -> str:
+        stamp = spec_check.BASELINE_LINE.match(next(iter(spec_check.baseline_lines(
+            side.get(item_id, head).read(f"docs/work/{item_id}/README.md"))), ""))
+        return (f"{path}: baseline/ is frozen at {stamp.group(1)[7:15] if stamp else 'its lock'}; list the change "
+                "under Changes since baseline instead")
+
+    for item_id in sorted(touched & set(then)):
+        files, target = then[item_id], item_id
+        if item_id not in in_index:
+            target = next((o for o in sorted(set(now) - set(then)) if all(now[o].get(r) == v for r, v in files.items())),
+                          item_id)
+            renamed[item_id] = target
+        for rel, entry in sorted(files.items()):
+            if now.get(target, {}).get(rel) != entry:
+                return frozen(f"docs/work/{target}/baseline/{rel}", item_id)
+        if extra := sorted(set(now.get(target, {})) - set(files)):
+            return frozen(f"docs/work/{target}/baseline/{extra[0]}", item_id)
+    for item_id in sorted(touched):
+        line = spec_check.baseline_lines(side.get(item_id, head).read(f"docs/work/{item_id}/README.md"))
+        readme = f"docs/work/{renamed.get(item_id, item_id)}/README.md"
+        if line and spec_check.baseline_lines(index.read(readme)) != line:
+            return frozen(readme, item_id)
+    for item_id in sorted((touched & set(now)) - set(then) - set(renamed.values())):
+        item_dir = f"docs/work/{item_id}"
+        if merged is not None:
+            return f"{item_id}: a merge cannot bring a baseline that neither side holds; take it at the lock, on a branch"
+        text = index.read(f"{item_dir}/README.md")
+        status, line = status_of(text), spec_check.baseline_lines(text)
+        stamp = spec_check.BASELINE_LINE.match(line[0]) if len(line) == 1 else None
+        locked = status in LIFECYCLE["states"] and \
+            LIFECYCLE["states"].index(status) >= LIFECYCLE["states"].index("spec-locked")
+        import review_record  # lazy (FR-11)
+        try:
+            fresh = stamp is not None and review_record.content_hash(index, item_dir) == stamp.group(1)
+        except review_record.HashError:
+            fresh = False
+        if not (locked and fresh):
+            return (f"{item_id}: retake the baseline from the content being locked (delete the uncommitted "
+                    f"{item_dir}/baseline, `git rm -r --cached` it if staged, remove the `baseline:` line, stage the "
+                    "README, then run review_record.py baseline again)")
+    return None
+
+
 def chain(frm: str, to: str, item_type: str) -> list[list[str]]:
     """The shortest run of lifecycle edges from `frm` to `to` ([] when equal or unreachable)."""
     edges = LIFECYCLE["edges"] + LIFECYCLE["typeEdges"].get(item_type, [])
@@ -331,10 +403,12 @@ def reason_to_reject(message: str, message_file: Path) -> str | None:
     root = Path(git("rev-parse", "--show-toplevel").strip())
     merging = any(Path(git("rev-parse", "--git-path", name).strip()).exists() for name in MERGING)
     changes = staged_changes()
-    removal = removal_problem(changes)  # first, on every branch
+    tree, readmes = spec_check.IndexTree(root), staged_readmes(changes)
+    in_merge = Path(git("rev-parse", "--git-path", "MERGE_HEAD").strip()).exists()
+    merge_head = spec_check.HeadTree(root, "MERGE_HEAD") if in_merge else None
+    removal = removal_problem(changes) or baseline_problem(changes, spec_check.HeadTree(root), tree, merge_head)  # every branch
     if removal:
         return removal
-    tree, readmes = spec_check.IndexTree(root), staged_readmes(changes)
     lifecycle = lifecycle_problem(tree, readmes, merging) or merged_items_problem(tree, changes, readmes)  # every branch
     if lifecycle:
         return lifecycle

@@ -47,7 +47,8 @@ def substitute(text: str, moves: list[dict]) -> str:
 
 def files(base: Path):
     for dp, dns, fns in os.walk(base):
-        dns[:] = [d for d in dns if d not in SKIP_DIRS]
+        frozen = Path(dp).parent.name == "work" and Path(dp).parent.parent.name == "docs"  # docs/work/<id>/baseline
+        dns[:] = [d for d in dns if d not in SKIP_DIRS and not (frozen and d == "baseline")]
         for fn in fns:
             p = Path(dp) / fn
             if p.suffix.lower() in TEXT_EXT and not fn.endswith(".jsonl"):

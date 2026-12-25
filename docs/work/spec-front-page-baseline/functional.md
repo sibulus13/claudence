@@ -67,8 +67,8 @@ flowchart LR
 | gate | a git call exceeds 10 s | timeout | closed: refused | FR-5 |
 | gate | n/a: the gate writes nothing | crash mid-step | nominal | AC-5 |
 | gate | n/a: one commit at a time per index | concurrent actor | nominal | AC-5 |
-| gate | the same edit replayed by amend or cherry-pick | duplicate or replay | closed: refused | AC-5 |
-| gate | commit, amend, merge, squash, revert, rename, first commit, import; a rebase, a cherry-pick and `--no-verify` do not run the commit-msg hook and are caught by CK-50 on the next check; a repo move skips frozen files | arrival channel | closed: refused | AC-5, AC-3, AC-6 |
+| gate | the same edit replayed by amend (a cherry-pick does not run the commit-msg hook: CK-50 catches it on the next check) | duplicate or replay | closed: refused | AC-5, AC-3 |
+| gate | commit, amend, merge (a baseline either parent holds stays frozen; one neither holds is refused), squash, revert, rename, first commit, import; a rebase, a cherry-pick and `--no-verify` do not run the commit-msg hook and are caught by CK-50 on the next check; a repo move skips frozen files | arrival channel | closed: refused | AC-5, AC-3, AC-6 |
 
 ### Rejected outcomes
 

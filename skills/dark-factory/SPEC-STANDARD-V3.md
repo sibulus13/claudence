@@ -20,6 +20,8 @@ Built by work item `~/.claude/docs/work/spec-standard-v3/`. Glossary: `~/.claude
 - **Same place, same lifecycle, same gate**: `docs/work/<id>/README.md` only, with `reviews/` and `evidence/` beside
   it. No layer files (one under a v3 item is an error). Statuses and moves are v2's
   (`contracts/work-item.lifecycle.v1.json`).
+- **Baseline**: a v3 item takes a baseline at lock and is checked by CK-50, exactly as a v2 item
+  (WORK-ITEM-STANDARD.md, Baseline). The `baseline` key is allowed in the v3 frontmatter.
 - **Types**: `feature` (also used for a service) and `bugfix`. Research, experiment, refactor, integration and
   data-collection stay on v2, and so does a change needing more than 15 ACs (split it, v2 nesting).
 - **One enum source**: `contracts/work-item.v3.json` holds the frontmatter schema, risk flags, dimensions, levels and

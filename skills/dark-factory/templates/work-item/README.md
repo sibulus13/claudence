@@ -17,6 +17,9 @@ lifecycle: false
 ---
 # <Title: what this change is>
 
+## Overview
+<!-- Every new item opens with the front page (WORK-ITEM-STANDARD.md, Front page): this system diagram and a summary readable alone, then the views below as H3s, in this order. A view that cannot occur is one line `n/a: <reason>`. Multi-package items: at most 300 words excluding the diagrams, naming every CAP-n id and milestone M<n>; it is the only holistic text a package agent receives. -->
+
 ```mermaid
 flowchart TD
   U[User or caller] --> S[This thing]
@@ -24,14 +27,81 @@ flowchart TD
   S --> Y[External system B]
 ```
 
-## Overview
-<!-- Multi-package items only; delete otherwise. At most 300 words excluding the diagram: purpose, every CAP-n id, the package flowchart, every milestone M<n>. This is the only holistic text a package agent receives. -->
-EXAMPLE (replace): <one paragraph naming CAP-1..CAP-5 and milestones M1..M3.>
+EXAMPLE (replace): <one paragraph: what changes, for whom and why, naming CAP-1..CAP-5 and milestones M1..M3.>
+
+### Call chains
 
 ```mermaid
-flowchart TD
-  M1[M1 contracts] --> M2[M2 components] --> M3[M3 integration]
+sequenceDiagram
+  participant C as caller
+  participant S as this thing
+  C->>S: request
+  S-->>C: result
 ```
+
+| Path | Calls in order | Ends in |
+|---|---|---|
+| normal | <calls in order> | <end state> |
+| crash and resume | <calls in order> | <end state> |
+| failure | <calls in order> | <end state> |
+
+Detail: [architecture.md](architecture.md#call-chains)
+
+### Function designs
+
+| Function | Inputs | Output | Writes | Fails how |
+|---|---|---|---|---|
+| <public function> | <inputs> | <output> | <what it writes> | <how it refuses> |
+
+Detail: [components.md](components.md#interface)
+
+### Data schema
+
+```mermaid
+erDiagram
+  THING ||--o{ PART : holds
+```
+
+| Object | Field | Type | Required | Written by |
+|---|---|---|---|---|
+| <object> | <field> | <type> | <yes or no> | <writer> |
+
+Detail: [data.md](data.md#schema)
+
+### State machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> waiting
+  waiting --> done: finished
+```
+
+| State | Entered when | Leaves to |
+|---|---|---|
+| <state> | <when> | <next states> |
+
+Detail: [architecture.md](architecture.md#lifecycle)
+
+### User workflow
+
+```mermaid
+flowchart LR
+  U[user] --> A[action]
+  A --> R[result]
+```
+
+Detail: [functional.md](functional.md)
+
+### Milestones and status
+
+| Step | Done when | Window | Status | Evidence | Audit |
+|---|---|---|---|---|---|
+| M1 | <what the owner can see or do> | YYYY-MM-DD to YYYY-MM-DD | not started | - | pending |
+| AC-1 | - | - | not started | - | - |
+
+Owner questions: none.
+
+Detail: [functional.md](functional.md#acceptance-criteria)
 
 ## References
 
