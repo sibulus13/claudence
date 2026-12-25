@@ -72,3 +72,22 @@ def test_a_permission_request_is_never_held(tmp_path):
     # terminal-pane-attention/AC-4
     flag = run(tmp_path, payload([{"id": "a1", "type": "subagent", "status": "running"}]), reason="permission")
     assert flag.exists()
+
+
+def test_a_running_shell_or_monitor_task_delays_the_flag(tmp_path):
+    # terminal-pane-attention/AC-6: a script the session waits for wakes it first; a server lets the delay pass
+    for kind in ("shell", "monitor"):
+        flag = json.loads(run(tmp_path, payload([{"id": "b1", "type": kind, "status": "running"}])).read_text(encoding="utf-8"))
+        assert flag["not_before"] > flag["ts"]
+
+
+def test_a_stop_with_nothing_running_is_not_delayed(tmp_path):
+    # terminal-pane-attention/AC-6
+    assert "not_before" not in json.loads(run(tmp_path, payload([])).read_text(encoding="utf-8"))
+
+
+def test_a_new_turn_clears_the_flag(tmp_path):
+    # terminal-pane-attention/AC-7
+    flag = run(tmp_path, payload([]))
+    assert flag.exists()
+    assert not run(tmp_path, payload(), reason="clear").exists()

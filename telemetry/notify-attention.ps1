@@ -20,7 +20,8 @@ param(
 $ErrorActionPreference = 'SilentlyContinue'
 
 # --- resolve cwd + session id from the hook payload (stdin JSON) --------------
-$cwd = ''; $sid = ''; $busyAgents = 0
+$cwd = ''; $sid = ''; $busyAgents = 0; $busyScripts = 0
+$graceSeconds = 120   # how long a running background command may still wake the session before the flag shows
 try {
   $raw = [Console]::In.ReadToEnd()
   if ($raw) {
@@ -34,6 +35,9 @@ try {
     $doneWords = '^(completed|complete|done|failed|error|cancelled|canceled|killed|stopped|finished)$'
     foreach ($t in @($o.background_tasks)) {
       if ($t -and ([string]$t.type) -match 'agent|workflow|teammate' -and ([string]$t.status) -notmatch $doneWords) { $busyAgents++ }
+      # A background command or monitor: a script the session waits for, or a server that never ends. The two
+      # look the same here, so the flag is written but delayed; a new turn clears it first (owner 2026-12-25).
+      if ($t -and ([string]$t.type) -match 'shell|monitor' -and ([string]$t.status) -notmatch $doneWords) { $busyScripts++ }
     }
   }
 } catch {}
@@ -61,6 +65,13 @@ $inTemp  = ($cwd -and $tmpNorm -and ($cwd.ToLower() -eq $tmpNorm -or $cwd.ToLowe
 # Permission requests are never held.
 $held = ($Reason -eq 'stop' -and $busyAgents -gt 0)
 
+# A new turn started (UserPromptSubmit, which also fires when a finished task wakes the session): the session is
+# working again, so its pane's flag goes.
+if ($Reason -eq 'clear') {
+  if ($pane) { Remove-Item -Force (Join-Path $wsDir "attention/pane-$pane.json") }
+  exit 0
+}
+
 if ($cwd -and $pane -and -not $inTemp -and -not $held) {
   $repo = ($cwd -split '/')[-1]
   $dir  = Join-Path $wsDir 'attention'
@@ -73,7 +84,9 @@ if ($cwd -and $pane -and -not $inTemp -and -not $held) {
     session = $sid
     pane    = [int]$pane
     ts      = [int][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-  } | ConvertTo-Json -Compress
+  }
+  if ($Reason -eq 'stop' -and $busyScripts -gt 0) { $flag.not_before = $flag.ts + $graceSeconds }
+  $flag = $flag | ConvertTo-Json -Compress
   # One file per pane (BOM-less UTF8 so wezterm.json_parse is happy). A pane runs
   # one Claude session at a time; re-stops overwrite. Orphans (closed panes) are
   # reaped by the status bar.

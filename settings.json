@@ -60,6 +60,11 @@
             "command": "powershell.exe -NoProfile -File $USERPROFILE/.claude/telemetry/log-prompt.ps1",
             "shell": "bash",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "powershell.exe -NoProfile -File $USERPROFILE/.claude/telemetry/notify-attention.ps1 -Reason clear -Silent"
           }
         ]
       }

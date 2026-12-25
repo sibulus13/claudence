@@ -51,6 +51,8 @@ stateDiagram-v2
 | AC-3 | States | Stop payload with a sub-agent, workflow or teammate task whose status is running or unknown | no flag file is written | the pane lights up while agents still work | `tests/test_notify_attention.py` |
 | AC-4 | States | Stop payload with no tasks, a finished sub-agent or only a running shell task; or a permission request while a sub-agent runs | the flag file is written | the signal is lost or a permission request is held | `tests/test_notify_attention.py` |
 | AC-5 | Purpose | panes flagged now against panes tinted before | only newly flagged panes are tinted, and panes no longer flagged are reset | the escape is re-sent every tick, or a tint is left behind | `tests/attention.test.lua` |
+| AC-6 | States | Stop payload with a running shell or monitor task and no running agent | the flag file is written with `not_before` 120 seconds ahead, and the status bar ignores it until then | the pane lights up at once while a script the session waits for still runs, or a long-running server holds the signal for ever | `tests/test_notify_attention.py` |
+| AC-7 | States | a new turn starts in a flagged session (the owner's prompt, or a finished task waking it) | the pane's flag file is removed | the pane stays lit while the agent is working again | `tests/test_notify_attention.py` |
 
 ## Outcomes
 

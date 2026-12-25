@@ -54,6 +54,9 @@ theme.tab_bar = {
 config.colors = theme
 config.font                      = wezterm.font('JetBrains Mono', { weight = 'Regular' })
 config.font_size                 = 11.0
+-- Count emoji with a variation selector (⚠️ ✈️ 🍽️) as 2 cells, as Claude Code does; the default (9) counts 1
+-- and shifts table rows. RCA: docs/2026-12-24-wezterm-split-pane-misalignment-rca.md
+config.unicode_version           = 14
 config.window_padding            = { left = 6, right = 6, top = 4, bottom = 4 }
 config.window_background_opacity = 1.0   -- fully opaque (was 0.96 — that 4% was the "semi-translucent" look)
 
@@ -143,8 +146,7 @@ local REPO_DIR_NORM   = ''          -- normalized repo root; set once REPO_DIR i
 local norm_path = A.norm_path  -- alias the tested normalizer
 
 -- Read every flag file into raw records. All filtering (stale/orphan/focus) is
--- A.decide's job; here we just surface what's on disk (the `now` arg is unused,
--- kept for call-site compatibility).
+-- A.decide's job; here we just surface what's on disk, minus flags not yet due.
 local function read_attention(now)
   local out = {}
   local ok, entries = pcall(wezterm.read_dir, ATTN_DIR)
@@ -156,7 +158,8 @@ local function read_attention(now)
         local raw = f:read('*a'); f:close()
         raw = raw:gsub('^\239\187\191', '')  -- strip UTF-8 BOM if present
         local ok2, data = pcall(wezterm.json_parse, raw)
-        if ok2 and type(data) == 'table' and data.cwd then
+        -- not_before: a stop while a background command still runs is shown only after its grace time
+        if ok2 and type(data) == 'table' and data.cwd and (data.not_before or 0) <= (now or os.time()) then
           out[#out+1] = { path = path, cwd = norm_path(data.cwd), repo = data.repo or '?',
                           pane = data.pane, ts = data.ts }
         end
