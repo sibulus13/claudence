@@ -35,9 +35,15 @@ try {
     $doneWords = '^(completed|complete|done|failed|error|cancelled|canceled|killed|stopped|finished)$'
     foreach ($t in @($o.background_tasks)) {
       if ($t -and ([string]$t.type) -match 'agent|workflow|teammate' -and ([string]$t.status) -notmatch $doneWords) { $busyAgents++ }
-      # A background command or monitor: a script the session waits for, or a server that never ends. The two
-      # look the same here, so the flag is written but delayed; a new turn clears it first (owner 2026-12-25).
-      if ($t -and ([string]$t.type) -match 'shell|monitor' -and ([string]$t.status) -notmatch $doneWords) { $busyScripts++ }
+      # A background command or monitor names its kind by a prefix in its description (live payload read
+      # 2026-12-25: each entry has id, type, status, description, command). "job:" is a script the work needs:
+      # it holds the flag like an agent, and its end wakes the session. "service:" is a server kept up: it never
+      # ends, so it neither holds nor delays. No prefix: unknown, so the flag is written but delayed.
+      if ($t -and ([string]$t.type) -match 'shell|monitor' -and ([string]$t.status) -notmatch $doneWords) {
+        $desc = ([string]$t.description).TrimStart()
+        if ($desc -match '^job:') { $busyAgents++ }
+        elseif ($desc -notmatch '^service:') { $busyScripts++ }
+      }
     }
   }
 } catch {}

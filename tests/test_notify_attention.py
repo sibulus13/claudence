@@ -91,3 +91,18 @@ def test_a_new_turn_clears_the_flag(tmp_path):
     flag = run(tmp_path, payload([]))
     assert flag.exists()
     assert not run(tmp_path, payload(), reason="clear").exists()
+
+
+def shell(description):
+    return [{"id": "b1", "type": "shell", "status": "running", "description": description, "command": "x"}]
+
+
+def test_a_running_job_holds_the_flag(tmp_path):
+    # terminal-pane-attention/AC-8: a script the work needs; its end wakes the session, and that stop signals
+    assert not run(tmp_path, payload(shell("job: run the test suite"))).exists()
+
+
+def test_a_running_service_neither_holds_nor_delays(tmp_path):
+    # terminal-pane-attention/AC-8: a server kept up never ends, so it must not hide the signal
+    flag = json.loads(run(tmp_path, payload(shell("Service: dev server on port 3000"))).read_text(encoding="utf-8"))
+    assert "not_before" not in flag
