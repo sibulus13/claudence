@@ -204,20 +204,28 @@ def frozen_files(tree: spec_check.GitTree) -> dict[str, dict[str, tuple[str, str
     return out
 
 
-def baseline_problem(changes: list[tuple[str, str, str]], head: spec_check.GitTree,
-                     index: spec_check.GitTree) -> str | None:
+def baseline_problem(changes: list[tuple[str, str, str]], head: spec_check.GitTree, index: spec_check.GitTree,
+                     merged: spec_check.GitTree | None = None) -> str | None:
     """spec-front-page-baseline FR-5: a committed `baseline/` and its README `baseline:` line never change, except
-    when the whole item folder is renamed; a first baseline must hash to the item being locked."""
+    when the whole item folder is renamed; a first baseline must hash to the item being locked. In a merge
+    (`merged` is MERGE_HEAD) a baseline MERGE_HEAD holds is frozen as if HEAD held it, and a merge never adds one."""
     touched = {m.group(1) for _, old, new in changes for p in (old, new) if (m := ITEM_FILE.match(p))}
     if not touched:
         return None
+    for _, _, new in changes:
+        if (m := re.match(r"^docs/work/[\w.-]+/([^/]+)/", new)) and m.group(1) != "baseline" \
+                and m.group(1).lower() == "baseline":
+            return f"{new}: folder `{m.group(1)}` differs from `baseline` only in letter case"
     then, now = frozen_files(head), frozen_files(index)
+    other = frozen_files(merged) if merged is not None else {}
+    side = {i: merged for i in other if i not in then}  # item id -> the tree whose baseline line counts
+    then.update({i: other[i] for i in side})
     in_index = {m.group(1) for _, _, p in index.listing if (m := ITEM_FILE.match(p))}
     renamed: dict[str, str] = {}  # old id -> new id of a whole-folder rename
 
     def frozen(path: str, item_id: str) -> str:
         stamp = spec_check.BASELINE_LINE.match(next(iter(spec_check.baseline_lines(
-            head.read(f"docs/work/{item_id}/README.md"))), ""))
+            side.get(item_id, head).read(f"docs/work/{item_id}/README.md"))), ""))
         return (f"{path}: baseline/ is frozen at {stamp.group(1)[7:15] if stamp else 'its lock'}; list the change "
                 "under Changes since baseline instead")
 
@@ -233,12 +241,14 @@ def baseline_problem(changes: list[tuple[str, str, str]], head: spec_check.GitTr
         if extra := sorted(set(now.get(target, {})) - set(files)):
             return frozen(f"docs/work/{target}/baseline/{extra[0]}", item_id)
     for item_id in sorted(touched):
-        line = spec_check.baseline_lines(head.read(f"docs/work/{item_id}/README.md"))
+        line = spec_check.baseline_lines(side.get(item_id, head).read(f"docs/work/{item_id}/README.md"))
         readme = f"docs/work/{renamed.get(item_id, item_id)}/README.md"
         if line and spec_check.baseline_lines(index.read(readme)) != line:
             return frozen(readme, item_id)
     for item_id in sorted((touched & set(now)) - set(then) - set(renamed.values())):
         item_dir = f"docs/work/{item_id}"
+        if merged is not None:
+            return f"{item_id}: a merge cannot bring a baseline that neither side holds; take it at the lock, on a branch"
         text = index.read(f"{item_dir}/README.md")
         status, line = status_of(text), spec_check.baseline_lines(text)
         stamp = spec_check.BASELINE_LINE.match(line[0]) if len(line) == 1 else None
@@ -394,7 +404,9 @@ def reason_to_reject(message: str, message_file: Path) -> str | None:
     merging = any(Path(git("rev-parse", "--git-path", name).strip()).exists() for name in MERGING)
     changes = staged_changes()
     tree, readmes = spec_check.IndexTree(root), staged_readmes(changes)
-    removal = removal_problem(changes) or baseline_problem(changes, spec_check.HeadTree(root), tree)  # every branch
+    in_merge = Path(git("rev-parse", "--git-path", "MERGE_HEAD").strip()).exists()
+    merge_head = spec_check.HeadTree(root, "MERGE_HEAD") if in_merge else None
+    removal = removal_problem(changes) or baseline_problem(changes, spec_check.HeadTree(root), tree, merge_head)  # every branch
     if removal:
         return removal
     lifecycle = lifecycle_problem(tree, readmes, merging) or merged_items_problem(tree, changes, readmes)  # every branch

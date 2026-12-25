@@ -141,6 +141,8 @@ Detail: [functional.md](functional.md#frnfr-delta)
 | AC-6 | - | - | passing | `tests/test_baseline.py::test_repoint_skips_baseline` | - |
 | AC-7 | - | - | passing | `tests/test_baseline.py::test_template_front_page_locks` | - |
 
+At merge: set `BASELINE_FROM` in `scripts/spec_check.py` to the merge day.
+
 Owner questions: none.
 
 Detail: [functional.md](functional.md#acceptance-criteria)
@@ -312,6 +314,8 @@ layout and a baseline.
 | 6 | A committed regression snapshot of the fleet | review finding 2 | stays a one-off script run with counts only; never fleet data in this public repo |
 | 7 | The References row for weaver's node-lifecycle cites a temporary agent worktree | README.md References | re-point to `D:/repo/Lib/weaver/docs/work/node-lifecycle/README.md` after its branch merges |
 | 8 | `created` could be moved backwards to leave `BASELINE_FROM` | `C:/Users/Michael/.claude/contracts/work-item.lifecycle.v1.json:1` | the gate pins `created` once the HEAD copy is past draft |
+| 10 | A `baseline/` folder on disk with no `baseline:` line is outside the hash and outside CK-50; the gate refuses committing it (first-baseline rule), so only an uncommitted folder goes unchecked | code review 315ce87, finding 4 | a CK-50 warning for an orphan `baseline/` if one is ever seen |
+| 11 | A squash merge (no MERGE_HEAD) of a branch that locked an item with a baseline is judged as a first baseline, so it is refused once the item was edited after the lock | code review 315ce87, finding 1 | read the squashed branch's tip, or merge such branches with `--no-ff` |
 | 9 | The tables at `skills/dark-factory/SPEC-STANDARD-V3.md:80-84,182` are already garbled | review finding 16 | repair in the rename item (row 3) |
 
 ## Build amendments
@@ -330,3 +334,6 @@ layout and a baseline.
 | implement | The first commit set `building` together with the red tests: CK-20 at `building` needs the cited test file to exist | the commit gate | none: commit order only |
 | implement | A worktree needs `node_modules` (here a junction to the main checkout's), or every test that runs `spec_check` fails closed (105 of 320 before the junction) | environment | none: environment |
 | implement | CK-50 (b) binds only an item whose `created` is a `YYYY-MM-DD` string; a missing or malformed `created` stays CK-1's finding | the one-off fleet run: 30 items without `created` gained a CK-50 error (`str(None)` sorts after the date) | tests/test_baseline.py::test_ck50_scope |
+| qa | The gate judges a `--no-ff` merge against MERGE_HEAD too: a baseline MERGE_HEAD holds is frozen as if HEAD held it (the merge of a branch that locked then built an item is accepted), a merge result may not add a baseline neither parent holds, and a merge may not alter frozen blobs; FR-5 and the arrival-channel row say so | code review of 315ce87, finding 1 (blocking): the merge was refused with "retake the baseline" for an item already baselined | tests/test_baseline.py::test_gate_baseline_frozen |
+| qa | The gate refuses a folder that differs from `baseline` only in letter case (`Baseline/`), with a named message | code review of 315ce87, finding 3: it passed the gate and made the live hash a HashError | tests/test_baseline.py::test_gate_baseline_frozen |
+| qa | `BASELINE_FROM` stays 2026-12-24; the milestone view now says to set it to the merge day at merge | code review of 315ce87, finding 2 | none: a constant set at merge |

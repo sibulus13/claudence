@@ -412,12 +412,60 @@ def case_draft_baseline(repo: Path) -> subprocess.CompletedProcess:
     return commit(repo, "-m", "docs: baseline a draft")
 
 
+def branch_with_baseline(repo: Path) -> None:
+    """On branch `feat`: lock-time baseline committed through the hook, then a build edit of the live item."""
+    git(repo, "checkout", "-q", "-b", "feat")
+    committed_baseline(repo)
+    readme_edit(repo, r"^Show a valid work item", "Built on the branch. Show a valid work item")
+    assert commit(repo, "-m", "docs: progress").returncode == 0
+    git(repo, "checkout", "-q", "main")
+    write(repo, "MAIN.md", "main\n")
+    git(repo, "add", "MAIN.md")
+    assert commit(repo, "-m", "docs: main").returncode == 0
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", "feat")
+
+
+def case_merge_locked_branch(repo: Path) -> subprocess.CompletedProcess:
+    branch_with_baseline(repo)
+    return commit(repo, "-m", "Merge branch 'feat'")
+
+
+def case_merge_alters_frozen(repo: Path) -> subprocess.CompletedProcess:
+    branch_with_baseline(repo)
+    edit_frozen(repo)
+    return commit(repo, "-m", "Merge branch 'feat'")
+
+
+def case_merge_new_baseline(repo: Path) -> subprocess.CompletedProcess:
+    git(repo, "checkout", "-q", "-b", "feat")
+    write(repo, "SIDE.md", "side\n")
+    git(repo, "add", "SIDE.md")
+    assert commit(repo, "-m", "docs: side").returncode == 0
+    git(repo, "checkout", "-q", "main")
+    write(repo, "MAIN.md", "main\n")
+    git(repo, "add", "MAIN.md")
+    assert commit(repo, "-m", "docs: main").returncode == 0
+    git(repo, "merge", "-q", "--no-ff", "--no-commit", "feat")
+    assert take(repo).returncode == 0
+    return commit(repo, "-m", "Merge branch 'feat'")
+
+
+def case_letter_case(repo: Path) -> subprocess.CompletedProcess:
+    write(repo, f"{ITEM}/Baseline/x.md", "a look-alike\n")
+    git(repo, "add", "-A")
+    return commit(repo, "-m", "docs: look-alike")
+
+
 GATE_CASES = {  # case: (needs a committed baseline first, expected message or None for accepted)
     "modify": (case_modify, True, FROZEN), "delete": (case_delete, True, FROZEN), "add": (case_add, True, FROZEN),
     "type change": (case_type_change, True, FROZEN), "amend": (case_amend, True, FROZEN),
     "merge": (case_merge, True, FROZEN), "line removed": (case_line_removed, True, FROZEN),
     "line changed": (case_line_changed, True, FROZEN), "folder rename": (case_folder_rename, True, None),
     "lock mismatch": (case_lock_mismatch, False, RETAKE), "draft baseline": (case_draft_baseline, False, RETAKE),
+    "merge locked branch": (case_merge_locked_branch, False, None),
+    "merge alters frozen": (case_merge_alters_frozen, False, FROZEN),
+    "merge new baseline": (case_merge_new_baseline, False, "a merge cannot bring a baseline that neither side holds"),
+    "letter case": (case_letter_case, False, "differs from `baseline` only in letter case"),
 }
 
 
