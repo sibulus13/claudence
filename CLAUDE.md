@@ -93,6 +93,8 @@ broken are enforced in code (`~/.claude/hooks/guard.py`), not here. Each rule's 
 - Every plan or system states time-boxed milestones, known blockers and a review or stop date, so no direction runs open-ended.
 - Before anything slow or costly, prove the method on the smallest real sample (the first 5 seconds of a clip, one row, one
   page). A failed sample means change the method, not run it bigger.
+- A background command's description starts with `job:` (a script this work needs) or `service:` (a server kept up); the
+  pane attention hook reads it (`telemetry/notify-attention.ps1`, owner 2026-12-27).
 - Every subprocess, network call, lock wait and retry loop has a timeout and a bound. On expiry it reports a named
   failure; it never hangs and never silently skips (hooks: `~/.claude/rules/hooks.md`).
 - Every feature, fix or build starts from a persistent work item, `<repo>/docs/work/<id>/` (README + layer files,
