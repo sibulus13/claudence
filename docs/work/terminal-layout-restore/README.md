@@ -4,7 +4,7 @@ type: feature
 standard: 3
 tier: T1
 risk: []
-status: building
+status: shipped
 touches: [harness]
 layers: {architecture: none, component: none, functional: none, data: none}
 created: "2026-12-08"
@@ -88,4 +88,15 @@ stateDiagram-v2
 |---|---|---|
 | WezTerm only makes panes by splitting one in two, so a straight cut always separates them | `wezterm cli list` 2026-12-08: columns at 0, 73 and 152 with one-cell dividers | keep: the tab restores as one pane with the first command |
 | A session's transcript lives under the directory Claude was launched in | three live home-tab sessions have transcripts under `projects/D--repo` while the hook recorded subfolders | flag: the pane falls back to `claude --continue` |
-| The restore path behaves at startup as it does in the test's stand-in pane | not run: a restart ends the owner's live sessions | flag: owner pilot, one restart |
+| The restore path behaves at startup as it does in the test's stand-in pane | owner pilot 2026-12-08 12:50: one restart brought back `Nexus` with its three named sessions and `Life` with its session (`wezterm cli list`); the `Nexus` columns read 72, 68 and 70 cells afterwards against 72, 78 and 60 captured earlier that day | flag: column widths can drift when the splits are made before the window is maximized |
+
+## Review follow-ups (code review 2026-12-30, `reviews/2026-12-30-code-6721b1e1.md`)
+
+| # | Finding | State | Test |
+|---|---|---|---|
+| 1 | The SessionStart hook deleted a pane's session binding after 7 days even while the pane was open, so a long-open Claude pane was saved as `claude --continue` | fixed 2026-12-30: a binding is deleted only when it is old and its pane is closed; unknown open panes delete nothing (`scripts/pane-session-reap.ps1`) | `tests/test-pane-session-reap.ps1` (4 checks; 2 fail against the old age-only rule) |
+| 2 | The live check skipped unbound panes and still printed a pass | fixed 2026-12-30: a pane saved as `claude --continue` is a `LIVE FAIL` | `tests/run-layout-tests.ps1`, live part |
+| 3 | Layouts are keyed by tab title, so two tabs of one repo restore the same sessions | open; accepted in `terminal-root-tab`, not addressed here | none |
+| 4 | Pane fractions are rounded to 2 decimals; a port drifted up to 3 cells at width 212, AC-1 allows one | open | none |
+
+Known state after the fix: the `Life` tab has one Claude pane whose binding was already deleted; the live check fails for it until Claude is restarted in that pane.

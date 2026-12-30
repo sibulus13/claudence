@@ -67,6 +67,12 @@ foreach ($tab in ($panes | Group-Object tab_id)) {
       "LIVE FAIL | tab '$title' pane $($p.pane_id): session $sid is not in the saved layout"; $bad = $true
     }
   }
+  # A Claude pane with no recorded session is saved as `claude --continue`: it would reopen the
+  # folder's most recent conversation, which may be another pane's (code review 2026-12-30).
+  $guess = @($leaves | Where-Object { $_.cmd -like 'claude --continue*' }).Count
+  if ($guess -gt 0) {
+    "LIVE FAIL | tab '$title': $guess Claude pane(s) saved without a session id; restart Claude in that pane to record it"; $bad = $true
+  }
   if ($bad) { $failed = $true } else { "LIVE PASS | tab '$title': $($tab.Count) pane(s) saved, each Claude pane with its own session" }
 }
 

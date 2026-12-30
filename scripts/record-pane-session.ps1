@@ -39,9 +39,9 @@ $rec = [ordered]@{
 # BOM-less UTF8 so wezterm.json_parse is happy (matches notify-attention.ps1).
 [System.IO.File]::WriteAllText((Join-Path $dir "pane-$pane.json"), $rec, (New-Object System.Text.UTF8Encoding $false))
 
-# Reap orphaned mappings (panes closed long ago). 7 days is generous: an active
-# pane rewrites its file on every SessionStart, so only truly dead panes expire —
-# and a missing file just degrades restore to `claude --continue`, never a crash.
-$cutoff = (Get-Date).AddDays(-7)
-Get-ChildItem $dir -Filter 'pane-*.json' -ErrorAction SilentlyContinue |
-  Where-Object { $_.LastWriteTime -lt $cutoff } | Remove-Item -Force -ErrorAction SilentlyContinue
+# Reap orphaned mappings: older than 7 days AND the pane is no longer open. A
+# pane left open longer than that never fires SessionStart again, so age alone
+# would delete the only record of its conversation (code review 2026-12-30).
+# When the open panes cannot be read, nothing is deleted.
+. (Join-Path $PSScriptRoot 'pane-session-reap.ps1')
+Remove-StalePaneSessions -Dir $dir -OpenPanes (Get-OpenPaneIds) -Cutoff (Get-Date).AddDays(-7)
