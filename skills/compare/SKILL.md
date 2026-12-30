@@ -13,6 +13,7 @@ flowchart TD
   C --> D["3 Build the page<br/>chart, recommendation,<br/>for-lists, extra sections"]
   D --> E["4 One screenshot,<br/>publish"]
   E --> F{"Owner review"}
+  F --> G["5 Propose: add to cart,<br/>and related picks"]
 ```
 
 Proven once, 2026-12-15, on two riding shoes. Unproven: three or more things, things that are not physical products.
@@ -43,6 +44,15 @@ Proven once, 2026-12-15, on two riding shoes. Unproven: three or more things, th
 4. **Check and publish.** One headless-Chrome screenshot of the local file, one pass of fixes, publish as an artifact,
    give the link.
 5. **Owner review (owner gate).** Apply corrections to the page; add any rule they imply to the table below.
+6. **Personal shopper (products only; propose, then act on a yes).** With the recommendation, propose:
+   - putting the chosen item in the shop's cart, in the exact variant and size, through the browser, so the owner only
+     reviews and pays at checkout. Never pay, never enter payment or sign-in details, and leave any item already in the
+     cart alone;
+   - one to three other items the owner would likely want, picked from the owner's profile pages (the context index,
+     personal area: sizes, style profile, wishlist) and the trip or purpose at hand, each with its reason, price and
+     size, and what it replaces or pairs with in what they own.
+   The cart step follows the assisted checkout playbook (`D:/repo/Life/docs/playbooks/assisted-checkout/README.md`).
+   After the order, update the owner's size and style pages with what was bought and learned.
 
 ## Rules
 

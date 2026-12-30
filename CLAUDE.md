@@ -24,12 +24,13 @@ broken are enforced in code (`~/.claude/hooks/guard.py`), not here. Each rule's 
 ## 2. Repo layout (D:/repo)
 - `D:/repo/<Theme>/<project>`, never bare at the root. Themes:
   - `Finance/` crucible, augur, market-signal-watch
-  - `Factory/` foreman -> catwalk, herald (ostler: reference only, idle since 2026-08-24)
+  - `Factory/` foreman -> catwalk (ostler: reference only, idle since 2026-08-24; herald retired to drive E 2026-12-29)
   - `SaaS/` cashcow (= Tarive), certify, nuwa, `pylon/*`, Workout Gen (= Ascension)
   - `Assistant/` cortex, groundtruth; `Lib/` telefi, meter; `Life/` personal docs and apps; `web/personal/`;
-    `Experiment/`; `_Misc/`; `_Archive/` (index `D:/repo/_Archive/README.md`)
-- Legacy `AI/`, `Bot/`, `Data/` and bare `fitbit/` are being emptied (LEDGER roadmap). A new repo goes in a theme
-  folder; say which.
+    `Experiment/`; `_Misc/`
+- Retired folders are on drive E at `E:/repo-archive/<old path>`; what moved, from where and why:
+  `D:/repo/_Archive/ARCHIVE-INDEX.md`. `AI/`, `Bot/` and `fitbit/` are gone (2026-12-29); legacy `Data/` is being
+  emptied. A new repo goes in a theme folder; say which.
 - Moving a repo: `/repo-move`. Code derives paths from the repo root, never absolute repo paths.
 - Each theme folder has a CLAUDE.md with its shared rules; each repo has its own CLAUDE.md, `docs/` and memory.
 - Shared capabilities are sensors or actuators behind one contract (`$FLEET_DOCS/ARCHITECTURE_SENSE_ACT.md`):
