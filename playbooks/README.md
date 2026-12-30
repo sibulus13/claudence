@@ -24,5 +24,6 @@ flowchart TD
 | `refactor-pass.md` | a large milestone is done, or code goes public | simplify, constants, minimal tests, mutation check, fresh review |
 | `agent-dispatch.md` | Agent / Workflow | dispatch order, fan-out pre-flight, isolation |
 | `product-development.md` | a new product, service, platform or large feature, before any full spec | how to POC an app: purpose intake (problem, value or fun, objective, strategy), riskiest assumption with a pass bar, core use cases, time-boxed POC, kill or invest, pre-revenue pushback |
+| `hosting-choice.md` | a new app needs a database, an app goes offline, or a managed free slot is full | Supabase (2 active slots) versus Neon versus AWS: rules, scorecard, factors per project |
 
 A rule is a default: a deviation carries a one-line comment saying why. Copying a legacy local pattern is not a reason. The language files that used to live here are pointer stubs now.
