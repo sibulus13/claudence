@@ -1202,8 +1202,9 @@ end
 --
 --  Nominal usage: 1–3 horizontal panes per tab, 1–3 tabs per workspace.
 --
---  PANE NAV   A=left  D=right
---  TAB NAV    W=prev  S=next   ⇧W/⇧S=move tab   L=rename(label) tab
+--  A / D are the one left / right pair; the modifier picks what moves:
+--  PANE NAV   Alt+A=left  Alt+D=right
+--  TAB NAV    Alt+Shift+A=prev  Alt+Shift+D=next   Alt+Shift+W/S=move tab L=rename(label) tab
 --  PANE OPS   M=maximize(zoom)  X=close  C=split-H  T=new-tab
 --  WORKSPACES F=fuzzy  N=rename-ws  [/]=cycle  G=jump-to-alert  (O=repo launcher)
 --  HELP       /=keymap pane
@@ -1237,11 +1238,11 @@ config.keys = {
   { key = 'a', mods = 'ALT', action = act.ActivatePaneDirection 'Prev' },
   { key = 'd', mods = 'ALT', action = act.ActivatePaneDirection 'Next' },
 
-  -- ── Tab navigation (W=prev, S=next) ──────────────────────────────────
-  { key = 'w', mods = 'ALT', action = act.ActivateTabRelative(-1) },
-  { key = 's', mods = 'ALT', action = act.ActivateTabRelative(1)  },
+  -- ── Tab navigation (Alt+Shift + the same A/D pair: A=prev, D=next) ───
+  { key = 'A', mods = 'ALT|SHIFT', action = act.ActivateTabRelative(-1) },
+  { key = 'D', mods = 'ALT|SHIFT', action = act.ActivateTabRelative(1)  },
 
-  -- ── Move (reorder) the current tab: Shift + the same W/S nav keys ──────
+  -- ── Move (reorder) the current tab: Alt+Shift+W/S ─────────────────────
   -- (WezTerm has no drag-to-reorder; this is the supported way.)
   { key = 'W', mods = 'ALT|SHIFT', action = act.MoveTabRelative(-1) },
   { key = 'S', mods = 'ALT|SHIFT', action = act.MoveTabRelative(1)  },

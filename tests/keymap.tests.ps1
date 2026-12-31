@@ -126,6 +126,7 @@ config.keys = {
 Describe "Keymap: live config state" {
 
     It "passes the conflict checker with no active conflicts" {
+        # terminal-keymap-ad/AC-2
         $r = script:Invoke-Checker -Config $script:LuaConfig -Sheet $script:CheatSheet
         if ($r.Exit -ne 0) { Write-Host $r.Output }
         $r.Exit | Should -Be 0
@@ -145,6 +146,19 @@ Describe "Keymap: live config state" {
         $lua = (Get-Content -LiteralPath $script:LuaConfig) -join "`n"
         $lua | Should -Match "key\s*=\s*'m'\s*,\s*mods\s*=\s*'ALT'"   # zoom (maximize)
         $lua | Should -Match "key\s*=\s*'l'\s*,\s*mods\s*=\s*'ALT'"   # rename (label)
+    }
+
+    It "uses A/D as the left/right pair for panes and tabs, W/S for tab moves" {
+        # terminal-keymap-ad/AC-1. Owner 2026-12-30: one pair for every left/right
+        # move; W/S no longer switch tabs.
+        $lua = (Get-Content -LiteralPath $script:LuaConfig | Where-Object { $_ -notmatch '^\s*--' }) -join "`n"
+        $lua | Should -Match "key = 'a', mods = 'ALT', action = act\.ActivatePaneDirection 'Prev'"
+        $lua | Should -Match "key = 'd', mods = 'ALT', action = act\.ActivatePaneDirection 'Next'"
+        $lua | Should -Match "key = 'A', mods = 'ALT\|SHIFT', action = act\.ActivateTabRelative\(-1\)"
+        $lua | Should -Match "key = 'D', mods = 'ALT\|SHIFT', action = act\.ActivateTabRelative\(1\)"
+        $lua | Should -Match "key = 'W', mods = 'ALT\|SHIFT', action = act\.MoveTabRelative\(-1\)"
+        $lua | Should -Match "key = 'S', mods = 'ALT\|SHIFT', action = act\.MoveTabRelative\(1\)"
+        $lua | Should -Not -Match "key\s*=\s*'[ws]'\s*,\s*mods\s*=\s*'ALT'"
     }
 
     It "loads in WezTerm without a config error" {
