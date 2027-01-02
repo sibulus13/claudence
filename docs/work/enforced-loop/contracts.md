@@ -218,7 +218,7 @@ The first line of the body, alone on its line:
 | who needs a tag | `edna`, `bob` and `reviewer` always. Any other agent type when its body names `docs/work/` and an id. Every `Workflow`. Never a `SendMessage` |
 | `none` | refused for every agent type when the body names a work item folder (B1) |
 | `research` | refused for `edna`, `bob` and `reviewer` (B1) |
-| `SendMessage` | takes agent type, mode and item from the receiving agent's launch record and is judged as that mode; no record is a refusal, except to `main` (B1) |
+| `SendMessage` | takes agent type, mode and item from the receiving agent's launch record and is judged as that mode (B1). The join: `to` is the agent id; `<transcript folder>/<session>/subagents/agent-<to>.meta.json` holds `toolUseId` and `agentType`; the dispatch log line with that `tool_use_id` holds mode and item. A `to` with no such meta file is not a subagent of this session (a named session or `main`) and is not judged. A meta file with no log line (an agent launched before the log existed, or in log-only mode with the line missing) is a refusal naming the agent |
 | known limit | a message that names no item, to an agent launched with no item, is not judged (AC-10) |
 | `Workflow` | only `none` and `research`, read from `args.tag`. A review or a build is sent with `Agent` |
 
@@ -238,7 +238,7 @@ round, so clearing the folder does not give a reviewed item a second round. `--v
 the folder. Any other deletion is refused for a subagent, and logged as a config difference for the main session (B3).
 
 **Dispatch log** (B1): every allowed dispatch appends one line to `state/loop/dispatch.jsonl`: `v`, `at`, `mode`, `agent`, `item`,
-`session_id`, `outcome`. `outcome` is `allowed`, or `would-refuse` with a `reason` while `loop.from` is null.
+`session_id`, `tool_use_id` (the launch's own id, the key a later `SendMessage` is joined on), `outcome`. `outcome` is `allowed`, or `would-refuse` with a `reason` while `loop.from` is null.
 
 ## C7. Public signatures
 

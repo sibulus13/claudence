@@ -1,6 +1,13 @@
 {
-  "$comment": "The order of the 2027-01-01 sequence as AC-10 states it. Every body and path is invented (To consider N2). A call is refused as sent, because its first line is no tag; `tagged` is the result with `tag` put first. Every item is `draft`. `agent` is the type launched, or the receiver of the message.",
+  "$comment": "The order of the 2027-01-01 sequence as AC-10 states it. Every body and path is invented (To consider N2). An `Agent` call is refused as sent, because its first line is no tag; `tagged` is the result with `tag` put first. A `SendMessage` never carries a tag (`tag` is null): it is judged by the launch record of its receiver, here the designer launched in the first call, so `tagged` is its result once that launch is on the dispatch log. Every item is `draft`. `agent` is the type launched, or the receiver of the message.",
   "calls": [
+    {
+      "tool": "Agent",
+      "agent": "edna",
+      "tag": "[design D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Draft item-a.",
+      "tagged": "allow"
+    },
     {
       "tool": "Agent",
       "agent": "reviewer",
@@ -11,7 +18,7 @@
     {
       "tool": "SendMessage",
       "agent": "edna",
-      "tag": "[design D:/repo/Lib/example/docs/work/item-a]",
+      "tag": null,
       "body": "Fix the findings of item-a.",
       "tagged": "refuse"
     },
@@ -32,7 +39,7 @@
     {
       "tool": "SendMessage",
       "agent": "edna",
-      "tag": "[decision D:/repo/Lib/example/docs/work/item-a]",
+      "tag": null,
       "body": "Settle the open point of item-a.",
       "tagged": "refuse"
     },
