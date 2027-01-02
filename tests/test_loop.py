@@ -287,9 +287,10 @@ def test_a_record_may_not_borrow_or_weaken_the_keys_of_its_kind(name: str, chang
     assert not review_record.validator().is_valid({**front_matter(FIXTURES / name), **change})
 
 
-def test_every_record_on_disk_stays_valid() -> None:
-    # enforced-loop/AC-2 (contracts C4: additive)
-    records = sorted((CLAUDE / "docs" / "work").glob("*/reviews/*.md"))
+def test_every_committed_record_stays_valid() -> None:
+    # enforced-loop/AC-2 (contracts C4: additive). Tracked files only: another session's unfiled draft is not a record yet.
+    listed = review_record.git(CLAUDE, "ls-files", "docs/work/*/reviews/*.md").split()
+    records = sorted(CLAUDE / name for name in listed)
     assert len(records) > 20
     assert [p.name for p in records if not review_record.validator().is_valid(front_matter(p))] == []
 
