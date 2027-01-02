@@ -909,6 +909,18 @@ def test_ac11_a_raise_during_building_needs_a_fresh_design_record(tmp_path: Path
     assert r.returncode == 0, r.stderr
 
 
+def test_ac11_a_raise_is_not_covered_by_an_answered_fix_first(tmp_path: Path) -> None:
+    # spec-standard-v3/AC-11 (spec-gate Build amendments, owner 2027-01-01): the answers that locked the item say
+    # nothing about a flag added later, so only the draft to spec-locked move accepts them
+    repo = gate_repo(tmp_path)
+    answers = "\n## Review answers\n\n| Finding | Answer |\n|---|---|\n| 1 | fixed |\n"
+    seed(repo, readme(status="draft", tier="T2"))
+    stage_record(repo, "design", verdict="fix-first")
+    r = land(repo, readme(tier="T2", extra=answers))
+    assert r.returncode == 0, r.stderr
+    refused(land(repo, readme(tier="T2", risk=("data",), extra=answers)), "newest design record is fix-first")
+
+
 def test_ac11_a_flag_added_during_building_needs_a_fresh_design_record(tmp_path: Path) -> None:
     # spec-standard-v3/AC-11
     repo = gate_repo(tmp_path)

@@ -37,8 +37,9 @@
 - v2 items: designer draft (with its Outcome inventory) -> adversary pass (the reviewer in adversary mode) -> the designer
   adds or rejects each row with a reason -> reviewer in design mode. No exemption for small work.
 - **Who locks:** the parent session, and only by committing the `draft` → `spec-locked` move while a fresh `pass`
-  design (or verify) record sits in `reviews/`. The designer never locks; the parent never locks content changed
-  after its last review. A dark-factory pre-traffic GO is that record, not an automatic lock.
+  design (or verify) record sits in `reviews/`, or the newest one is `fix-first` and the README's `## Review answers`
+  table answers its blocking findings (owner 2027-01-01). The designer never locks; the parent never locks content
+  changed after its last review, except by those answers. A dark-factory pre-traffic GO is that record, not an automatic lock.
 - Freshness is checked at exactly two moves: the lock (a design or verify `pass`) and `building` → `shipped` (a code
   or verify `pass`). Between them, spec edits are free; nobody re-checks freshness at rest or before a dispatch.
 

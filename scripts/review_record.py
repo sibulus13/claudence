@@ -62,6 +62,8 @@ CLOSE_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})\s*$")
 REVIEWED = re.compile(r"REVIEWED: (sha256:[0-9a-f]{64})")
 REVIEWED_COMMIT = re.compile(r"REVIEWED-COMMIT: ([0-9a-f]{7,40})")
 RECORD_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-[a-z]+-[0-9a-f]{8}(?:-(\d+))?\.md$")
+LOCK_MOVE = ("draft", "spec-locked")                # not the gate's synthetic edge for a tier or flag raise past draft
+ANSWERS_SECTION = "Review answers"                  # its rows let a fix-first design record lock
 SHORT_ITEM_TYPES = ("research", "experiment")       # FR-8: these ship on a design-class record
 RENAME_TRIES = 5                                    # baseline: a virus scanner may hold the new folder open on Windows
 RENAME_WAIT_S = 0.2
@@ -307,16 +309,24 @@ def disk_records(root: Path, item_dir: str, owner: object | None) -> list[Record
 
 # ---------------------------------------------------------------- FR-8: the gate's entry point
 
+def has_review_answers(tree: spec_check.Tree, item_dir: str) -> bool:
+    """Whether the README in `tree` has a `## Review answers` table with at least one row that is not blank."""
+    section = spec_check.Item(tree, f"{item_dir}/README.md").doc.section(ANSWERS_SECTION)
+    return section is not None and any(any(row) for table in section.tables for row in table.rows)
+
+
 def required_records(tree: spec_check.Tree, item_dir: str, edges: list, item_type: str | None = None, *,
                      live: bool | None = None) -> str | None:
     """None when the records the edges need are fresh passes in `tree`, else the reason. A lock needs the design
     class unless the staged README is a v3 T1 feature or an unflagged v3 bugfix (spec_v3.lock_exempt: the computed tier,
     read through the one v3 reader; `live` is the repo's tier, None reads it from `tree`); a ship needs the code class
-    (design class for a research or experiment item). Code freshness is not judged here (decision D32, work item gate-ci)."""
+    (design class for a research or experiment item). Code freshness is not judged here (decision D32, work item gate-ci).
+    The draft to spec-locked move alone also accepts a newest `fix-first` design record, fresh or not, once the README
+    answers it in a `## Review answers` table (work item spec-gate, Build amendments)."""
     facts = readme_facts(tree, item_dir)
     kind = str(item_type if item_type is not None else facts.get("type"))
-    needs: list[str] = []
-    for _, to in edges:
+    needs: dict[str, bool] = {}  # record class -> whether an answered fix-first is enough for every edge that needs it
+    for frm, to in edges:
         if to == "spec-locked":
             import spec_v3  # lazy: only a lock edge reads the v3 rules
             wanted = None if spec_v3.lock_exempt(tree, item_dir, live) else "design"
@@ -326,19 +336,24 @@ def required_records(tree: spec_check.Tree, item_dir: str, edges: list, item_typ
                 wanted = "design"
         else:
             wanted = None
-        if wanted and wanted not in needs:
-            needs.append(wanted)
+        if wanted:
+            needs[wanted] = needs.get(wanted, True) and (frm, to) == LOCK_MOVE
     if not needs:
         return None
     validator()  # a broken contract is a named failure, whatever the records hold
     records = tree_records(tree, item_dir, facts.get("owner"))
     current: str | None = None
-    for need in needs:
+    for need, answers_suffice in needs.items():
         candidates = sorted((r for r in records if r.cls == need), key=lambda r: r.order)
         if not candidates:
             invalid = [f"record invalid: {r.name}: {r.invalid}" for r in records if r.invalid][:3]
             return "; ".join([f"needs a fresh {need} review", *invalid])
         newest = candidates[-1]
+        if newest.fm["verdict"] == "fix-first" and answers_suffice:
+            if has_review_answers(tree, item_dir):
+                continue
+            return (f"newest {need} record is fix-first ({newest.name}): answer its blocking findings in a "
+                    f"'## {ANSWERS_SECTION}' table, then lock")
         if newest.fm["verdict"] != "pass":
             return f"newest {need} record is {newest.fm['verdict']} ({newest.name})"
         if current is None:

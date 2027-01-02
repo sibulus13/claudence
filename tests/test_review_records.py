@@ -664,6 +664,33 @@ def sc_tie_2_vs_10(c: Ctx):
     return ["newest design record is fix-first"]
 
 
+ANSWERS_HEADER = "\n## Review answers\n\n| Finding | Answer |\n|---|---|\n"
+ANSWERS = ANSWERS_HEADER + "| 1: the limit is missing | added to FR-2 |\n"
+
+
+def sc_fix_first_no_answers(c: Ctx):
+    c.hand(rec_name(c.repo), verdict="fix-first")
+    return [f"newest design record is fix-first ({rec_name(c.repo)})", "'## Review answers' table, then lock"]
+
+
+def sc_fix_first_answers_header_only(c: Ctx):
+    reasons = sc_fix_first_no_answers(c)
+    edit_item(c.repo, "README.md", ANSWERS_HEADER)
+    return reasons
+
+
+def sc_fix_first_answers_blank_row(c: Ctx):
+    reasons = sc_fix_first_no_answers(c)
+    edit_item(c.repo, "README.md", ANSWERS_HEADER + "| | |\n")
+    return reasons
+
+
+def sc_block_with_answers(c: Ctx):
+    c.hand(rec_name(c.repo), verdict="block")
+    edit_item(c.repo, "README.md", ANSWERS)
+    return ["newest design record is block"]
+
+
 def sc_only_code(c: Ctx):
     c.hand(rec_name(c.repo, "code"), kind="code", commit_sha=c.sha())
     return ["needs a fresh design review"]
@@ -697,7 +724,9 @@ def sc_oversize_record(c: Ctx):
 
 
 AC6_CASES = {f.__name__[3:]: f for f in (sc_no_record, sc_edited_after, sc_renamed_folder, sc_older_pass_newer_fix_first,
-                                         sc_tie_base_vs_2, sc_tie_2_vs_10, sc_only_code, sc_verify_of_code,
+                                         sc_tie_base_vs_2, sc_tie_2_vs_10, sc_fix_first_no_answers,
+                                         sc_fix_first_answers_header_only, sc_fix_first_answers_blank_row,
+                                         sc_block_with_answers, sc_only_code, sc_verify_of_code,
                                          sc_frontmatter_pass_body_fix_first, sc_self_reviewer,
                                          sc_unparseable_frontmatter, sc_oversize_record)}
 
@@ -742,6 +771,29 @@ def test_ac6_the_newest_valid_record_decides_by_time_then_numeric_suffix(repo2: 
     scenario(Ctx(repo2, tmp_path, capsys, clock))
     r = land(repo2)
     assert r.returncode == 0, r.stderr
+
+
+def test_ac6_a_fix_first_with_filled_review_answers_locks_on_changed_content(repo2: Path, tmp_path: Path, capsys, clock) -> None:
+    # review-records/AC-6 as amended (spec-gate Build amendments, owner 2027-01-01): design gets one review round
+    staged_lock(repo2)
+    c = Ctx(repo2, tmp_path, capsys, clock)
+    c.write(verdict="fix-first")
+    reviewed = item_hash(repo2)
+    edit_item(repo2, "README.md", ANSWERS)
+    assert item_hash(repo2) != reviewed
+    r = land(repo2, "docs: lock demo")
+    assert r.returncode == 0, r.stderr
+
+
+def test_ac6_review_answers_are_read_from_the_index_not_the_disk(repo2: Path, tmp_path: Path, capsys, clock) -> None:
+    # review-records/AC-6 as amended (spec-gate Build amendments, owner 2027-01-01)
+    staged_lock(repo2)
+    Ctx(repo2, tmp_path, capsys, clock).write(verdict="fix-first")
+    stage_all(repo2)
+    p = repo2 / README_REL
+    p.write_text(p.read_text(encoding="utf-8") + ANSWERS, encoding="utf-8", newline="\n")
+    r = commit(repo2, "-m", "docs: lock demo")
+    assert r.returncode != 0 and "'## Review answers' table" in r.stderr, r.stderr
 
 
 def test_ac6_a_stale_pass_is_not_rescued_by_an_older_fresh_one(repo2: Path, tmp_path: Path, capsys, clock) -> None:
@@ -837,6 +889,37 @@ def test_ac7_a_research_item_ships_on_a_fresh_design_record(repo2: Path, tmp_pat
     research_item(repo2)
     r = ship_with(repo2, tmp_path, capsys, "design")
     assert r.returncode == 0, r.stderr
+
+
+@pytest.mark.parametrize("item_type", ["research", "experiment"])
+def test_ac7_a_fix_first_with_review_answers_never_ships_on_the_design_class(repo2: Path, tmp_path: Path, capsys, clock,
+                                                                            item_type: str) -> None:
+    # review-records/AC-7 (spec-gate Build amendments, owner 2027-01-01): the answers unlock the lock move only
+    research_item(repo2)
+    if item_type == "experiment":
+        p = repo2 / README_REL
+        p.write_text(p.read_text(encoding="utf-8").replace("type: research", "type: experiment"), encoding="utf-8", newline="\n")
+        git(repo2, "commit", "-qam", "chore: experiment", "--no-verify")
+    staged_ship(repo2)
+    edit_item(repo2, "README.md", ANSWERS)
+    Ctx(repo2, tmp_path, capsys, clock).write(verdict="fix-first")
+    stage_all(repo2)
+    tree, lock, ship = sc().IndexTree(repo2), ["draft", "spec-locked"], ["building", "shipped"]
+    assert rr().required_records(tree, ITEM, [lock]) is None
+    for edges in ([ship], [lock, ship], [ship, lock]):  # a squash or import makes both moves at once
+        assert "newest design record is fix-first" in (rr().required_records(tree, ITEM, edges) or ""), edges
+    if item_type == "research":
+        r = land(repo2, "docs: ship demo")
+        assert r.returncode != 0 and "newest design record is fix-first" in r.stderr, r.stderr
+
+
+def test_ac7_a_fix_first_code_record_with_review_answers_does_not_ship(repo2: Path, tmp_path: Path, capsys, clock) -> None:
+    # review-records/AC-7 (spec-gate Build amendments, owner 2027-01-01)
+    edit_item(repo2, "README.md", ANSWERS)
+    staged_ship(repo2)
+    Ctx(repo2, tmp_path, capsys, clock).write(kind="code", verdict="fix-first", commit_sha=head_sha(repo2))
+    r = land(repo2, "docs: ship demo")
+    assert r.returncode != 0 and "newest code record is fix-first" in r.stderr, r.stderr
 
 
 def test_ac7_the_committed_type_not_the_staged_one_decides_what_a_ship_needs(repo2: Path, tmp_path: Path, capsys, clock) -> None:
