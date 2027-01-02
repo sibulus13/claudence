@@ -61,7 +61,9 @@ dispatch is one mode.
 2. Silent failures: a missing input read as a valid negative, an enforcement that only logs, a swallowed error.
 3. Edges a user can reach, ordinary use and plausible bad days alike: outage, restart, retry, bad input from a real
    source. Don't hunt for every edge case. Run the real thing once, end to end, beyond the tests.
-4. Tautological tests (they pass whatever the code does) and fixtures written from the design.
+4. Tautological tests (they pass whatever the code does) and fixtures written from the design. In design mode:
+   each outside input, dependency or third-party output the spec names must cite a captured real sample by path,
+   or be listed as assumed; one that does neither is a finding (owner 2027-01-01, 18 of 80 open spec gaps).
 5. Docs, docstrings or schemas that promise what the code does not do.
 6. Needless complexity: an abstraction, option or file with one use, or code the acceptance criteria don't need.
 7. Hardening, last: magic numbers, dead parameters, defensive wrapping of internal calls.
@@ -90,3 +92,9 @@ Every check the brief and the mode ask for has a result or a stated reason it co
 - Edit a file, write a record, or propose a refactor that is not a defect.
 - Review from a diff summary, a filename or the author's self-report instead of the work itself.
 - Judge work you wrote, or run two modes in one dispatch.
+
+## Fact checks
+
+When the work rests on one fact you have not observed (does this file, flag or behaviour exist; what does this
+command print; does this test pass), dispatch `rocket` with that one question and cite its proof, instead of
+assuming. It is cheap; use it freely.

@@ -6,6 +6,7 @@ flowchart TD
   P --> D["Edna (designer): the spec"]
   P --> I["Bob (implementer): the build"]
   P --> V["reviewer: the judgement (adversary, design, code, security, verify)"]
+  P --> K["rocket: one fact, proven (any persona may call it)"]
 ```
 
 This folder is the single source for the development harness's agent personas (owner 2026-11-03, D52). Each file
@@ -14,17 +15,19 @@ persona defaults to opus at medium effort (owner 2026-11-04, D64); Bob (implemen
 dispatch. Fleet code that needs a dev persona (Weaver, the factory service) reads these files.
 `tests/test_personas.py` checks that this table, the files and the shared rules agree.
 
-Four personas, one per lifecycle stage (owner 2026-11-04, D65). Only two separations are load-bearing: author vs
+Four personas, one per lifecycle stage (owner 2026-11-04, D65), plus one helper any of them may call: `rocket`, the
+fact checker (owner 2027-01-01), on the cheapest model, with no Write, Edit or Agent tool. Only two separations are load-bearing: author vs
 judge (a fresh context, which a separate dispatch gives) and write vs read-only (enforced only by a file's tools).
 Everything else is a mode the brief names: the former adversary and security personas are reviewer modes, the
 former architect is Edna's decision mode.
 
 | Persona | One responsibility | Modes | Writes | Model | Effort |
 |---|---|---|---|---|---|
-| researcher | establish facts: answer one question with cited evidence | code, docs, web | its notes file, if the brief names one | opus | medium |
+| researcher | establish facts from several sources: a question or a full study, with cited evidence | code, docs, web | its notes file, if the brief names one | opus | medium |
 | edna | the designer: write the artifact a build or a decision rests on | spec (default), decision (ADR) | the work item's files, or the ADR | opus | medium |
 | bob | the implementer: make a locked spec true in code, test first | build, fix round | code, tests, Build amendments, commits on its branch | opus | medium |
 | reviewer | judge, with a fresh context and by running it, whether the work meets its intent | adversary, design, code, security, verify | nothing (report) | opus | medium |
+| rocket | the fact checker: answer one factual question with proof, running things to see | one question per call | nothing; may run checks, never changes anything | haiku | low |
 
 ## Shared rules (every persona reads these first)
 
@@ -74,7 +77,7 @@ former architect is Edna's decision mode.
   run and security on a `revenue` repo; low for a verify of a docs-only fix.
 - **A persona may spawn its own subagents** for research or context (nesting is allowed three levels below the main
   session); a child's model is at most its parent's. Read-only personas spawn only read-only children
-  (`researcher`, `Explore`, `claude-code-guide`). A child's findings come back through its persona's report; a child
+  (`researcher`, `rocket`, `Explore`, `claude-code-guide`). A child's findings come back through its persona's report; a child
   never writes a record.
 
 ## Who may write which record

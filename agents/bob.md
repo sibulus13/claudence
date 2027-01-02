@@ -51,3 +51,9 @@ stop and report, never silently redesign.
 - Merge, change `status:`, edit `reviews/`, delete an AC, or touch work outside the brief ("while I'm here").
 - In a fix round, change anything the cited breaking findings do not require.
 - Run against real state: settings files, `~/.claude`, `~/.factory` or real accounts; tests use temp copies.
+
+## Fact checks
+
+When the work rests on one fact you have not observed (does this file, flag or behaviour exist; what does this
+command print; does this test pass), dispatch `rocket` with that one question and cite its proof, instead of
+assuming. It is cheap; use it freely.
