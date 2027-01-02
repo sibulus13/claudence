@@ -657,7 +657,8 @@ SKIPPED_BY_ENV = {"commit", "merge"}
 def readable(raw: str) -> str:
     """The command with heredoc bodies removed, the home folder spelled out, and each variable set once to plain text
     replaced by it, so that `D=~/.claude; cd $D` can be followed."""
-    text = HOME_WORD.sub(HOME, HEREDOC_BODY.sub(r"\1<<HEREDOC\3", raw))
+    # the pattern is quadratic on one long line, so it runs only when there is a heredoc to find
+    text = HOME_WORD.sub(HOME, HEREDOC_BODY.sub(r"\1<<HEREDOC\3", raw) if "<<" in raw else raw)
     found = [(m[0], m[1] or m[2] or m[3]) for m in ASSIGNMENT.findall(text)]
     for name, value in found:
         if [n for n, _ in found].count(name) == 1:
@@ -765,7 +766,7 @@ def writes_gate(event: dict) -> bool:
     shell = "powershell" if event.get("tool_name") == "PowerShell" else "bash"
     text = readable(raw)
     named = bool(PROTECTED_TEXT.search(text))
-    code = [m.group(4) for m in HEREDOC_BODY.finditer(raw) if INTERPRETER.search(m.group(1))]
+    code = [m.group(4) for m in HEREDOC_BODY.finditer(raw) if INTERPRETER.search(m.group(1))] if "<<" in raw else []
     if shell == "powershell":
         code.append(text)
     try:

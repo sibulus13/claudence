@@ -698,3 +698,12 @@ def test_ac12_a_command_the_guard_cannot_parse_keeps_the_other_rules() -> None:
     assert run("Bash", {"command": "git commit -n -m 'x"}) == "deny"
     assert run("Bash", {"command": "echo \"it's ; git stash"}) == "deny"
     assert run("Bash", {"command": "ls # don't"}, agent_id="s") is None
+
+
+def test_ac12_a_very_long_line_without_a_heredoc_is_judged_fast(harness) -> None:
+    """enforced-loop/AC-12: the heredoc pattern was quadratic on one long line (7.8 s at 60,000 characters, track B
+    review finding 7); past the hook's limit the shell rules would be skipped."""
+    started = time.monotonic()
+    assert judged(harness, "Bash", {"command": "echo " + "a b " * 15000}) is None
+    assert time.monotonic() - started < 3
+
