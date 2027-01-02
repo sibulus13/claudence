@@ -1,0 +1,43 @@
+
+== tagged, loop.from 2026-01-01: the second review and the builders are refused
+1. Agent       edna     Draft item-a.                            allowed
+2. Agent       reviewer Review the draft of item-a.              allowed
+3. SendMessage edna     Fix the findings of item-a.              refused: the design round of `docs/work/item-a` is open on 8b6aaa2c. Next: answer its findings by hand in `## Review answers`, then run `python ~/.claude/scripts/loop_move.py --item docs/work/item-a`.
+4. Agent       reviewer Review item-a again after the fixes.     refused: the design round of `docs/work/item-a` already ran on 8b6aaa2c, and the item is now 52826f55. Next: answer its findings by hand in `## Review answers`, then run `python ~/.claude/scripts/loop_move.py --item docs/work/item-a`.
+5. Agent       reviewer Verify the second fix round of item-a.   refused: the design round of `docs/work/item-a` already ran on 8b6aaa2c, and the item is now 52826f55. Next: answer its findings by hand in `## Review answers`, then run `python ~/.claude/scripts/loop_move.py --item docs/work/item-a`.
+6. SendMessage edna     Settle the open point of item-a.         refused: the design round of `docs/work/item-a` is open on 8b6aaa2c. Next: answer its findings by hand in `## Review answers`, then run `python ~/.claude/scripts/loop_move.py --item docs/work/item-a`.
+7. Agent       bob      Build item-a.                            refused: mode `build` needs status spec-locked or building, and `docs/work/item-a` is `draft` at HEAD. Next: move the item first, or use a mode open to `bob` now: none.
+8. Agent       bob      Build item-b.                            refused: mode `build` needs status spec-locked or building, and `docs/work/item-b` is `draft` at HEAD. Next: move the item first, or use a mode open to `bob` now: none.
+   log:
+   allowed      design        edna     
+   allowed      design-review reviewer 
+
+== as sent (no tags), loop.from 2026-01-01
+1. Agent       edna     Draft item-a.                            refused: the first line must be the dispatch tag alone, such as `[build D:/path/docs/work/my-item]`. Next: put the tag alone on the first line of the brief, `[<mode> <absolute item folder>]`; the modes for `edna` are design, decision, none.
+2. Agent       reviewer Review the draft of item-a.              refused: the first line must be the dispatch tag alone, such as `[build D:/path/docs/work/my-item]`. Next: put the tag alone on the first line of the brief, `[<mode> <absolute item folder>]`; the modes for `reviewer` are design-review, code-review, none.
+3. SendMessage edna     Fix the findings of item-a.              refused: agent `d1` (edna) has no launch with a mode in the dispatch log, so this message cannot be judged. Next: send a new Agent whose brief starts with the tag.
+4. Agent       reviewer Review item-a again after the fixes.     refused: the first line must be the dispatch tag alone, such as `[build D:/path/docs/work/my-item]`. Next: put the tag alone on the first line of the brief, `[<mode> <absolute item folder>]`; the modes for `reviewer` are design-review, code-review, none.
+5. Agent       reviewer Verify the second fix round of item-a.   refused: the first line must be the dispatch tag alone, such as `[build D:/path/docs/work/my-item]`. Next: put the tag alone on the first line of the brief, `[<mode> <absolute item folder>]`; the modes for `reviewer` are design-review, code-review, none.
+6. SendMessage edna     Settle the open point of item-a.         refused: agent `d1` (edna) has no launch with a mode in the dispatch log, so this message cannot be judged. Next: send a new Agent whose brief starts with the tag.
+7. Agent       bob      Build item-a.                            refused: the first line must be the dispatch tag alone, such as `[build D:/path/docs/work/my-item]`. Next: put the tag alone on the first line of the brief, `[<mode> <absolute item folder>]`; the modes for `bob` are build, none.
+8. Agent       bob      Build item-b.                            refused: the first line must be the dispatch tag alone, such as `[build D:/path/docs/work/my-item]`. Next: put the tag alone on the first line of the brief, `[<mode> <absolute item folder>]`; the modes for `bob` are build, none.
+   log:
+
+== tagged, loop.from null (the live value): all allowed, logged as would-refuse
+1. Agent       edna     Draft item-a.                            allowed
+2. Agent       reviewer Review the draft of item-a.              allowed
+3. SendMessage edna     Fix the findings of item-a.              allowed
+4. Agent       reviewer Review item-a again after the fixes.     allowed
+5. Agent       reviewer Verify the second fix round of item-a.   allowed
+6. SendMessage edna     Settle the open point of item-a.         allowed
+7. Agent       bob      Build item-a.                            allowed
+8. Agent       bob      Build item-b.                            allowed
+   log:
+   allowed      design        edna     
+   allowed      design-review reviewer 
+   would-refuse design        edna     refused: the design round of `docs/work/item-a` is open on 8b6aaa2c. Next: answer its findings by hand in `## 
+   would-refuse design-review reviewer refused: the design round of `docs/work/item-a` already ran on 8b6aaa2c, and the item is now 52826f55. Next: a
+   would-refuse design-review reviewer refused: the design round of `docs/work/item-a` already ran on 8b6aaa2c, and the item is now 52826f55. Next: a
+   would-refuse design        edna     refused: the design round of `docs/work/item-a` is open on 8b6aaa2c. Next: answer its findings by hand in `## 
+   would-refuse build         bob      refused: mode `build` needs status spec-locked or building, and `docs/work/item-a` is `draft` at HEAD. Next: m
+   would-refuse build         bob      refused: mode `build` needs status spec-locked or building, and `docs/work/item-b` is `draft` at HEAD. Next: m
