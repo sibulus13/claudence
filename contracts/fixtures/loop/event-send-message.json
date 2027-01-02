@@ -1,0 +1,51 @@
+{
+  "$comment": "The PreToolUse event of `SendMessage` as Claude Code 2.1.358 delivered it on 2027-01-01, from the main thread and from inside a subagent (null: a subagent has no such tool). `session_id`, `transcript_path` and `cwd` were also delivered and are left out (contracts C9); ids are invented.",
+  "main": {
+    "prompt_id": "00000000-0000-0000-0000-000000000000",
+    "permission_mode": "acceptEdits",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-haiku-5-5",
+    "context_window": {
+      "context_window_size": 1000000
+    },
+    "hook_event_name": "PreToolUse",
+    "tool_name": "SendMessage",
+    "tool_input": {
+      "to": "a0000000000000004",
+      "summary": "probe",
+      "message": "Reply with the word AGAIN.",
+      "type": "message",
+      "recipient": "a0000000000000004",
+      "recipient_kind": "agent",
+      "content": "Reply with the word AGAIN."
+    },
+    "tool_use_id": "toolu_example05"
+  },
+  "subagent": {
+    "prompt_id": "00000000-0000-0000-0000-000000000000",
+    "permission_mode": "acceptEdits",
+    "agent_id": "a0000000000000002",
+    "agent_type": "general-purpose",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-haiku-5-5",
+    "context_window": {
+      "context_window_size": 1000000
+    },
+    "hook_event_name": "PreToolUse",
+    "tool_name": "SendMessage",
+    "tool_input": {
+      "to": "a0000000000000006",
+      "summary": "nested",
+      "message": "Reply with the word INNER2.",
+      "type": "message",
+      "recipient": "a0000000000000006",
+      "recipient_kind": "agent",
+      "content": "Reply with the word INNER2."
+    },
+    "tool_use_id": "toolu_example07"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$comment": "The PreToolUse event of `Workflow` as Claude Code 2.1.358 delivered it on 2027-01-01, from the main thread and from inside a subagent (null: a subagent has no such tool). `session_id`, `transcript_path` and `cwd` were also delivered and are left out (contracts C9); ids are invented.",
+  "main": {
+    "prompt_id": "00000000-0000-0000-0000-000000000000",
+    "permission_mode": "acceptEdits",
+    "effort": {
+      "level": "medium"
+    },
+    "model": "claude-haiku-5-5",
+    "context_window": {
+      "context_window_size": 1000000
+    },
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Workflow",
+    "tool_input": {
+      "script": "export const meta = {\n  name: 'probe-ok',\n  description: 'Minimal plumbing probe that returns the string ok',\n}\nreturn 'ok'\n",
+      "args": {
+        "tag": "[none]"
+      }
+    },
+    "tool_use_id": "toolu_example08"
+  },
+  "subagent": null
+}
