@@ -261,3 +261,11 @@ def test_review_merging_an_item_created_and_built_on_a_branch_lands(repo2: Path)
     git(repo2, "merge", "--squash", "-q", "feat")
     r = commit(repo2, "-m", "docs: squash feat")
     assert r.returncode == 0, r.stderr
+
+
+# ---------------------------------------------------------------- enforced-loop: cited, not built yet
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="not built: the gate calls move_problem (track A)")
+def test_ac13_enforced_loop_every_channel_meets_the_move_rule() -> None:
+    # enforced-loop/AC-13: placeholder, not the criterion's test
+    assert "move_problem" in (CLAUDE / "scripts" / "spec_gate.py").read_text(encoding="utf-8")

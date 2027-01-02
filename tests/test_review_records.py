@@ -1560,3 +1560,17 @@ def test_ac10_deleting_a_readme_with_frontmatter_but_no_draft_status_is_refused(
     git(repo2, "rm", "-q", rel)
     r = commit(repo2, "-m", "docs: drop the plan")
     assert r.returncode != 0 and "deleting or moving a" in r.stderr, r.stderr
+
+
+# ---------------------------------------------------------------- enforced-loop: cited, not built yet
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="not built: the writer reads the LENSES line (track A)")
+def test_ac6_enforced_loop_one_design_record_per_round() -> None:
+    # enforced-loop/AC-6: placeholder, not the criterion's test
+    assert "LENSES:" in (CLAUDE / "scripts" / "review_record.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="not built: review_record.py approve (track A)")
+def test_ac7_enforced_loop_owner_approval() -> None:
+    # enforced-loop/AC-7: placeholder, not the criterion's test
+    assert "cmd_approve" in (CLAUDE / "scripts" / "review_record.py").read_text(encoding="utf-8")

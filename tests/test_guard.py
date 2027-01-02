@@ -527,3 +527,11 @@ def test_a_worktree_removal_behind_a_launcher_or_a_quoted_cmd_is_denied(linked, 
 def test_a_launcher_in_front_of_a_safe_command_stays_allowed(linked, template):
     """guard-linked-tree-delete/AC-2: reading through a launcher does not deny what was allowed without it."""
     assert run("Bash", {"command": _fill(template, linked)}) is None
+
+
+# ---------------------------------------------------------------- enforced-loop: cited, not built yet
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="not built: the guard rule for git commit -n (track B)")
+def test_ac12_enforced_loop_commit_n_is_denied() -> None:
+    # enforced-loop/AC-12: placeholder, not the criterion's test
+    assert run("Bash", {"command": "git commit -n -m x"}) == "deny"
