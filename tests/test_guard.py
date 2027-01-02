@@ -8,6 +8,7 @@ from __future__ import annotations
 import _winapi
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -529,9 +530,171 @@ def test_a_launcher_in_front_of_a_safe_command_stays_allowed(linked, template):
     assert run("Bash", {"command": _fill(template, linked)}) is None
 
 
-# ---------------------------------------------------------------- enforced-loop: cited, not built yet
+# ---------------------------------------------------------------- enforced-loop AC-12 (2027-01-01)
+# The live harness is the folder the guard itself runs from, so these tests run a temp copy of it: `~` is the temp home.
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="not built: the guard rule for git commit -n (track B)")
-def test_ac12_enforced_loop_commit_n_is_denied() -> None:
-    # enforced-loop/AC-12: placeholder, not the criterion's test
-    assert run("Bash", {"command": "git commit -n -m x"}) == "deny"
+@pytest.fixture(scope="module")
+def harness(tmp_path_factory) -> dict[str, str]:
+    """<home>/.claude (live: a git checkout), a worktree of it beside it and one inside it, and another repo."""
+    home = tmp_path_factory.mktemp("home")
+    live = home / ".claude"
+    for folder in ("hooks", "scripts", "contracts", "skills/x", "playbooks", "git-hooks", "state/loop", "docs", ".git"):
+        (live / folder).mkdir(parents=True)
+    shutil.copy(HOOK, live / "hooks" / "guard.py")
+    shutil.copy(CLAUDE_HOME / "scripts" / "fleet_paths.py", live / "scripts")
+    for tree in (home / ".claude-wt-x", live / ".claude" / "worktrees" / "y"):
+        (tree / "scripts").mkdir(parents=True)
+        (tree / ".git").write_text("gitdir: elsewhere\n")
+    (live / "docs" / "a.md").write_text("a")
+    (live / "scripts" / "x.py").write_text("x")
+    (home / "repo" / "scripts").mkdir(parents=True)
+    return {"home": home.as_posix(), "live": live.as_posix(), "win": str(live), "wt": f"{home.as_posix()}/.claude-wt-x",
+            "inner": f"{live.as_posix()}/.claude/worktrees/y", "repo": f"{home.as_posix()}/repo",
+            "msys": f"/{home.drive[0].lower()}{home.as_posix()[2:]}/.claude"}
+
+
+def judged(harness: dict[str, str], tool: str, tool_input: dict, **extra: object) -> str | None:
+    """The reason of the temp harness's own guard, or None when it allows."""
+    event = {"tool_name": tool, "tool_input": tool_input, "cwd": harness["repo"], "permission_mode": "default", **extra}
+    out = subprocess.run([sys.executable, harness["live"] + "/hooks/guard.py"], input=json.dumps(event), capture_output=True,
+                         text=True, timeout=30, env={**ENV, "PATH": GIT_DIR, "CLAUDE_GUARD_LOG": str(GUARD_LOG)})
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if out.stdout.strip() else None
+
+
+def fill(template: str, harness: dict[str, str]) -> str:
+    return re.sub(r"<(\w+)>", lambda m: harness.get(m.group(1), m.group(0)), template)
+
+
+@pytest.mark.parametrize("path", ["contracts/work-item.v3.json", "scripts/spec_gate.py", "skills/x/SKILL.md", "playbooks/a.md",
+                                  "git-hooks/commit-msg", "state/loop/a-1/round.json", "Scripts/new.py", "docs/../scripts/x.py"])
+def test_ac12_a_subagent_cannot_edit_the_gate_but_the_main_session_can(harness, path) -> None:
+    # enforced-loop/AC-12
+    for tool, key in ("Edit", "file_path"), ("Write", "file_path"), ("NotebookEdit", "notebook_path"):
+        for root in (harness["live"], harness["win"]):
+            assert "live harness" in judged(harness, tool, {key: f"{root}/{path}"}, agent_id="s"), (tool, root)
+            assert judged(harness, tool, {key: f"{root}/{path}"}) is None
+
+
+@pytest.mark.parametrize("path", ["<wt>/scripts/spec_gate.py", "<inner>/scripts/spec_gate.py", "<repo>/scripts/x.py",
+                                  "<live>/docs/SPEC-GAP-LEDGER.md", "<live>/state/other.json", "<live>/scripts-old/x.py"])
+def test_ac12_the_same_paths_elsewhere_stay_open_to_a_subagent(harness, path) -> None:
+    # enforced-loop/AC-12
+    assert judged(harness, "Edit", {"file_path": fill(path, harness)}, agent_id="s") is None
+
+
+LIVE_WRITES = [
+    "cd ~/.claude && sed -i 's/a/b/' scripts/x.py", "cd ~/.claude/scripts; sed -i.bak -e s/a/b/ x.py",
+    "sed -i 's/a/b/' <live>/scripts/x.py", "sed -i 's/a/b/' <msys>/scripts/x.py", "sed -ni p $HOME/.claude/contracts/a.json",
+    'sed -i s/a/b/ "$USERPROFILE/.claude/playbooks/a.md"', "perl -pi -e s/a/b/ ~/.claude/skills/x/SKILL.md",
+    "git -C ~/.claude checkout main", "git -C <live> checkout -- scripts/x.py", "git -C ~/.claude apply /tmp/p.diff",
+    "git -C ~/.claude merge feat/x", "cd ~/.claude && git merge feat/x", "cd <live>/docs && git pull",
+    "git -C ~/.claude restore scripts/x.py", "git -C ~/.claude reset --hard HEAD~1", "cd ~/.claude && patch -p1 < /tmp/p",
+    "echo x > ~/.claude/scripts/x.py", "echo x >> <live>/contracts/a.json", "echo x >| ~/.claude/git-hooks/commit-msg",
+    "cat <<'EOF' > ~/.claude/scripts/x.py\nprint('it')\nEOF", "cat > ~/.claude/scripts/x.py <<'EOF'\nx\nEOF",
+    "echo x | tee -a ~/.claude/state/loop/dispatch.jsonl", "rm -rf ~/.claude/state/loop/my-item-12345678",
+    "rm -rf ~/.claude/state", "mv ~/.claude/scripts/x.py /tmp/", "cp /tmp/x.py ~/.claude/scripts/",
+    "cp -t ~/.claude/scripts /tmp/x.py", "cp -r /tmp/scripts ~/.claude/", "touch ~/.claude/skills/new.md",
+    "D=~/.claude; cd $D && rm scripts/x.py", "for f in ~/.claude/scripts/*.py; do sed -i s/a/b/ $f; done",
+    "grep -l a ~/.claude/scripts/*.py | xargs sed -i s/a/b/", "cd ~/.claude && ls scripts/*.py | xargs rm",
+    "git -C ~/.claude checkout scripts/x.py", "find ~/.claude/scripts -name '*.py' -delete",
+    "bash -c 'rm ~/.claude/scripts/x.py'", "(cd ~/.claude && rm scripts/x.py)", "timeout 5 rm ~/.claude/scripts/x.py",
+    "python -c \"open('<live>/scripts/x.py','w').write('')\"",
+    "python - <<'EOF'\nfrom pathlib import Path\nPath('<live>/scripts/x.py').write_text('')\nEOF",
+]
+
+
+@pytest.mark.parametrize("command", LIVE_WRITES)
+def test_ac12_a_subagent_cannot_write_the_gate_through_the_shell(harness, command) -> None:
+    # enforced-loop/AC-12 (To consider N4)
+    cmd = {"command": fill(command, harness)}
+    assert "live harness" in (judged(harness, "Bash", cmd, agent_id="s") or "allowed")
+    assert judged(harness, "Bash", cmd) is None, "the main session maintains the harness"
+
+
+@pytest.mark.parametrize("command", [
+    "Set-Content -Path ~/.claude/scripts/x.py -Value 1", "'x' | Out-File $env:USERPROFILE\\.claude\\contracts\\a.json",
+    "cd <win>; Remove-Item scripts\\x.py", "Copy-Item D:\\x.py -Destination <win>\\scripts", "'x' > <win>\\scripts\\x.py",
+    "Move-Item <win>\\scripts\\x.py D:\\x.py", "[IO.File]::WriteAllText('<win>\\scripts\\x.py', 'x')",
+    "git -C <win> checkout main",
+])
+def test_ac12_nor_through_powershell(harness, command) -> None:
+    # enforced-loop/AC-12
+    cmd = {"command": fill(command, harness)}
+    assert "live harness" in (judged(harness, "PowerShell", cmd, agent_id="s") or "allowed")
+    assert judged(harness, "PowerShell", cmd) is None
+
+
+@pytest.mark.parametrize("tool,command", [
+    ("Bash", "python ~/.claude/scripts/spec_check.py docs/work/x"),
+    ("Bash", "python <live>/scripts/spec_check.py docs/work/x > /tmp/out.txt 2>&1"),
+    ("Bash", "cd ~/.claude && python scripts/spec_check.py docs/work/x 2>/dev/null | tee /tmp/out.txt"),
+    ("Bash", "python ~/.claude/scripts/spec_check.py x > $OUT; rm $OUT"),
+    ("Bash", "python ~/.claude/scripts/review_record.py hash --item docs/work/x && rm -rf /tmp/scratch"),
+    ("Bash", "sed -n 1,5p ~/.claude/scripts/x.py"), ("Bash", "cat ~/.claude/contracts/a.json | head"),
+    ("Bash", "grep '>' ~/.claude/scripts/x.py"), ("Bash", "grep -rn 'sed -i' ~/.claude/scripts"),
+    ("Bash", "echo 'rm ~/.claude/scripts/x.py'"), ("Bash", "cp ~/.claude/scripts/x.py /tmp/x.py"),
+    ("Bash", "cp -r ~/.claude/contracts <wt>/contracts"), ("Bash", "diff ~/.claude/scripts/x.py scripts/x.py > d.txt"),
+    ("Bash", "cd <wt> && sed -i s/a/b/ scripts/x.py && python ~/.claude/scripts/spec_check.py x"),
+    ("Bash", "cd <inner> && rm scripts/x.py && git checkout main"), ("Bash", "echo x > <wt>/contracts/a.json"),
+    ("Bash", "git -C <wt> checkout main && git -C <wt> merge main"), ("Bash", "WT=<wt>; cd $WT && git apply p.diff"),
+    ("Bash", "git -C ~/.claude log --oneline -5"), ("Bash", "git -C ~/.claude merge-base main feat/x"),
+    ("Bash", "git -C ~/.claude apply --check /tmp/p.diff"), ("Bash", "git -C ~/.claude worktree add ../.claude-wt-z"),
+    ("Bash", "git -C ~/.claude checkout -- docs/a.md"), ("Bash", "echo x >> ~/.claude/docs/SPEC-GAP-LEDGER.md"),
+    ("Bash", "python -c \"print(open('<live>/scripts/x.py').read())\""),
+    ("Bash", "python -c \"import sys; sys.path.insert(0, '<live>/scripts'); open('/tmp/x', 'w')\""),
+    ("Bash", "cat > notes.md <<'EOF'\nrm ~/.claude/scripts/x.py\nopen('<live>/scripts/x.py','w')\nEOF"),
+    # four shapes met when 44,600 real commands of this machine were replayed through the rule
+    ("Bash", "git ls-files | xargs sed -i s/a/b/; sed -n 1,9p ~/.claude/skills/x/SKILL.md"),
+    ("Bash", "cd ~/.claude && patch -s -o /tmp/applied.py docs/a.md < /tmp/p.patch"),
+    ("Bash", "git -C ~/.claude checkout docs/a.md"), ("Bash", "cd ~/.claude && patch --dry-run -p1 < /tmp/p.patch"),
+    ("Bash", "sed -i s/a/b/ scripts/x.py"), ("Bash", "find ~/.claude/scripts -name '*.py'"),
+    ("PowerShell", "Get-Content <win>\\scripts\\x.py | Set-Content D:\\x.py"),
+    ("PowerShell", "Copy-Item <win>\\scripts\\x.py D:\\x.py"), ("PowerShell", "python <win>\\scripts\\spec_check.py x *> D:\\o.txt"),
+])
+def test_ac12_running_and_reading_the_gate_and_the_same_paths_elsewhere_still_work(harness, tool, command) -> None:
+    # enforced-loop/AC-12
+    assert judged(harness, tool, {"command": fill(command, harness)}, agent_id="s") is None
+
+
+@pytest.mark.parametrize("tool,command", [
+    ("Bash", "git commit -n -m x"), ("Bash", "git commit -anm 'x'"), ("Bash", "git commit -m x -n"),
+    ("Bash", "git commit -qn -F msg.txt"), ("Bash", "git add a && git commit -a -n -m x"), ("Bash", "git -C D:/repo/Lib/x commit -nm x"),
+    ("Bash", "git commit --no-verif -m x"), ("Bash", "git commit -n -F - <<'EOF'\nfix: don't\nEOF"),
+    ("Bash", "timeout 60 git commit -n -m x"), ("Bash", "bash -c 'git commit -n -m x'"),
+    ("Bash", "SKIP=spec-gate git commit -m x"), ("Bash", "export SKIP=spec-gate; git commit -m x"),
+    ("Bash", "env SKIP=spec-gate git commit -m x"), ("Bash", "SKIP=spec-gate git merge --no-ff x"),
+    ("Bash", "git -c core.hooksPath=/dev/null commit -m x"), ("Bash", "git -c core.hookspath= merge x"),
+    ("Bash", "git --config-env=core.hooksPath=NOWHERE commit -m x"), ("Bash", "git -C . -c user.name=x -c core.hooksPath=x commit -m x"),
+    ("PowerShell", "git commit -n -m 'x'"), ("PowerShell", "$env:SKIP='spec-gate'; git commit -m x"),
+    ("PowerShell", "$env:SKIP = 'spec-gate'; git commit -m x"),
+])
+def test_ac12_a_commit_that_skips_the_gate_is_denied_for_everyone(tool, command) -> None:
+    # enforced-loop/AC-12 (To consider N6)
+    for extra in ({}, {"agent_id": "s"}):
+        out = hook(tool, {"command": command}, **extra)
+        assert out and "fix the failing hook" in out["permissionDecisionReason"], command
+
+
+@pytest.mark.parametrize("tool,command", [
+    ("Bash", "git merge -n feat/x"), ("Bash", "git log -n 5"), ("Bash", 'git commit -m "-n"'), ("Bash", "git commit -m -n"),
+    ("Bash", "git commit -mn"), ("Bash", "git commit -uno -m x"), ("Bash", "git commit -C n -a"), ("Bash", "git commit -m x -- -n"),
+    ("Bash", "git commit --author n -m x"), ("Bash", "git commit -m 'SKIP=spec-gate git commit -n'"),
+    ("Bash", "git log -n 3 && git commit -m x"), ("Bash", "git commit -m x && git log -n 3"), ("Bash", "git add -n . ; git commit -m x"),
+    ("Bash", "MY_SKIP=1 git commit -m x"), ("Bash", "SKIP= git commit -m x"), ("Bash", "echo SKIP=1; git commit -m x"),
+    ("Bash", "SKIP=spec-gate git status"), ("Bash", "git -c user.name=core.hooksPath commit -m x"),
+    ("Bash", "git config --get core.hooksPath"), ("Bash", "echo git commit -n"), ("Bash", "grep -n 'git commit -n' x.md"),
+    ("Bash", "git commit -F - <<'EOF'\ngit commit -n\nEOF"), ("Bash", "git commit -m \"$(cat <<'EOF'\nfix: don't use -n\nEOF\n)\""),
+    ("PowerShell", "git commit -m @'\nfix: -n isn't allowed\n'@"), ("PowerShell", "$env:SKIP_X='1'; git commit -m x"),
+])
+def test_ac12_the_look_alikes_of_a_skipping_commit_run(tool, command) -> None:
+    # enforced-loop/AC-12
+    for extra in ({}, {"agent_id": "s"}):
+        assert hook(tool, {"command": command}, **extra) is None, command
+
+
+def test_ac12_a_command_the_guard_cannot_parse_keeps_the_other_rules() -> None:
+    # enforced-loop/AC-12: an unbalanced quote is noted, never a crash that switches the guard off
+    assert run("Bash", {"command": "git commit -n -m 'x"}) == "deny"
+    assert run("Bash", {"command": "echo \"it's ; git stash"}) == "deny"
+    assert run("Bash", {"command": "ls # don't"}, agent_id="s") is None

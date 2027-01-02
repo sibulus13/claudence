@@ -131,6 +131,17 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "Agent|SendMessage|Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$USERPROFILE/.claude/hooks/guard.py\" --dispatch",
+            "timeout": 15,
+            "onFailure": "block"
+          }
+        ]
       }
     ],
     "PostToolUse": [

@@ -2,6 +2,7 @@
 
 Reads the hook JSON on stdin; prints a permissionDecision JSON (deny or ask) with the reason, or nothing
 (allow). Registered in ~/.claude/settings.json for Bash|PowerShell|Write|Edit|MultiEdit|mcp__* tools.
+With --dispatch it judges Agent|SendMessage|Workflow calls instead (scripts/loop_dispatch.py), under its own entry.
 Design: $FLEET_DOCS/HARNESS_AUDIT.md §3. Tests: ~/.claude/tests/test_guard.py.
 Unattended runs (Foreman workers in bypassPermissions, scheduled jobs that set CLAUDE_UNATTENDED=1)
 skip the interactive-only rule (background long commands).
@@ -15,7 +16,8 @@ import subprocess
 import sys
 import time
 from datetime import datetime
-from itertools import islice
+from fnmatch import fnmatch
+from itertools import islice, takewhile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -111,6 +113,7 @@ CLONE_VALUE = {"-o", "--origin", "-b", "--branch", "-u", "--upload-pack", "-c", 
                "--reference", "--reference-if-able", "--separate-git-dir", "--depth", "--template", "--filter",
                "--shallow-since", "--shallow-exclude", "--server-option", "--bundle-uri", "--revision", "--ref-format"}
 SEP = "\0sep"   # a command separator token, never a real argument
+WRITE = "\0write"   # an output redirect outside quotes; its target is the next token
 CD_WORDS = {"cd", "pushd", "set-location", "sl", "chdir"}
 WRAPPERS = {"bash": ("-c", "bash"), "sh": ("-c", "bash"), "pwsh": ("-c", "powershell"),
             "powershell": ("-c", "powershell"), "cmd": ("/c", "powershell")}
@@ -167,6 +170,15 @@ def shell_tokens(cmd: str, shell: str) -> list[str]:
             i += 1
         elif c in " \t\r":
             flush()
+        elif c == ">":
+            if not started and ("".join(buf).isdigit() or buf == ["*"]):
+                buf = []                   # the stream number of `2>file`
+            flush()
+            i += cmd[i + 1:i + 2] in (">", "|")
+            if merge := re.match(r"&\s*[\d-]", cmd[i + 1:]):
+                i += merge.end()           # `2>&1` joins streams and writes no file
+            else:
+                tokens.append(WRITE)
         elif c in "()":
             flush()
             tokens.append(OPEN if c == "(" else CLOSE)
@@ -278,7 +290,8 @@ def bind(assigned: dict[str, list[str]], name: str, values: list[str]) -> None:
 def command_segments(cmd: str, cwd: str, shell: str = "bash", depth: int = 0):
     """Yield (words, directory, shell, assigned) for each simple command in `cmd`, following cd/pushd/popd, subshells,
     PowerShell script blocks, xargs and one level of bash -c / pwsh -Command / cmd /c. directory is None when unknown;
-    assigned maps each variable known so far (NAME=value, export, `for NAME in <words>`) to its values.
+    assigned maps each variable known so far (NAME=value, export, `for NAME in <words>`) to its values. An output
+    redirect comes first, as a command of its own: [WRITE, target].
     Raises ValueError on an unbalanced quote."""
     tokens = shell_tokens(PS_HERE_STRING.sub("''", HEREDOC.sub("<<HEREDOC", cmd)), shell)
     here: Path | None = Path(cwd) if cwd else None
@@ -305,8 +318,11 @@ def command_segments(cmd: str, cwd: str, shell: str = "bash", depth: int = 0):
         elif seg and seg[0] == CLOSE:
             here = stack.pop() if stack else here
             seg = seg[1:]
-        seg = [a for i, a in enumerate(seg) if not re.match(r"^\d?[<>]", a)
-               and not (i > 0 and re.fullmatch(r"\d?[<>]+&?", seg[i - 1]))]
+        for op, target in zip(seg, seg[1:]):
+            if op == WRITE:
+                yield [WRITE, target], here, shell, dict(assigned)
+        seg = [a for i, a in enumerate(seg) if not re.match(r"^\d?<", a) and a != WRITE
+               and not (i > 0 and (seg[i - 1] == WRITE or re.fullmatch(r"\d?<+&?", seg[i - 1])))]
         while seg and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[0]) or seg[0].lower() in LEADING_WORDS):
             if "=" in seg[0] and seg[0].lower() not in LEADING_WORDS:
                 name, value = seg[0].split("=", 1)
@@ -607,6 +623,229 @@ def linked_delete_denial(event: dict) -> dict | None:
     return None
 
 
+# --- The gate of the enforced loop: who may write it, and the ways around it (docs/work/enforced-loop AC-12) --------
+LIVE = Path(__file__).resolve().parents[1]      # the harness this guard runs from: ~/.claude
+HOME = LIVE.parent.as_posix()                   # the home folder, for `~`, $HOME and $USERPROFILE
+PROTECTED = (("contracts",), ("scripts",), ("skills",), ("playbooks",), ("git-hooks",), ("state", "loop"))
+PIPED_FROM = re.compile(r"(\.claude[\\/]+)?\b(?:contracts|scripts|skills|playbooks|git-hooks|state[\\/]+loop)[\\/][^;&\n]*\|\s*xargs\b", re.I)
+PROTECTED_TEXT = re.compile(r"\.claude[\\/]+(contracts|scripts|skills|playbooks|git-hooks|state[\\/]+loop)\b", re.I)
+HOME_WORD = re.compile(r"(?<![\w./\\~$-])~(?=[\\/\s\"';&|)]|$)|\$\{?(?:env:)?(?:HOME|USERPROFILE)\b\}?|%USERPROFILE%", re.I)
+HEREDOC_BODY = re.compile(r"([^\n]*)<<-?\s*['\"]?(\w+)['\"]?([^\n]*)\n(.*?)\n\s*\2\s*(?=\n|$)", re.S)
+ASSIGNMENT = re.compile(r"(?:^|[;&|\n({]|\bexport\s)\s*\$?([A-Za-z_]\w*)\s?=\s?(?:\"([^\"$`]*)\"|'([^']*)'|([^\s;&|\"'$`()]+))"
+                        r"(?=\s*(?:[;&\n]|$))")
+INTERPRETER = re.compile(r"\b(python|node|perl|ruby)\b", re.I)
+STRING = re.compile(r"(['\"])([^'\"\n]*)\1")
+# A file call around a string literal: what follows `'path'` in open('path','w') and Path('path').write_text(), and what
+# comes before it in writeFileSync('path'), shutil.copy(x, 'path') and [IO.File]::WriteAllText('path').
+CODE_WRITES_AFTER = re.compile(r"\s*,\s*(mode\s*=\s*)?['\"][rb]?[wax+]|\)\s*\.(write_|unlink|rename|replace|touch|mkdir|open\(\s*['\"][wax])")
+CODE_WRITES_BEFORE = re.compile(r"(writeFile\w*|appendFile\w*|WriteAll\w*|rmtree|remove|unlink\w*|rmSync|rename\w*|move|makedirs|"
+                                r"mkdir\w*|copy\w*\([^()]*,)\s*\(?\s*r?$", re.I)
+DELETERS = {"rm", "rmdir", "unlink", "shred", "rd", "del", "erase", "ri", "remove-item"}
+WRITERS = DELETERS | {"touch", "truncate", "tee", "mkdir", "set-content", "sc", "add-content", "ac", "clear-content", "clc",
+                      "out-file", "new-item", "ni", "tee-object", "rename-item", "rni", "ren"}
+MOVERS = {"mv", "move", "move-item", "mi"}
+COPIERS = MOVERS | {"cp", "copy", "copy-item", "cpi", "install", "ln", "rsync"}
+PS_PATHS = ("-path", "-literalpath", "-filepath")
+PS_SWITCHES = {"-force", "-recurse", "-append", "-nonewline", "-passthru", "-noclobber", "-whatif", "-confirm"}
+GIT_TREE_WRITES = {"merge", "pull", "am", "rebase", "cherry-pick", "revert", "checkout", "switch", "restore", "apply", "reset",
+                   "clean", "rm", "mv"}
+COMMIT_VALUE = {"--message", "--file", "--author", "--date", "--reuse-message", "--reedit-message", "--fixup", "--squash",
+                "--template", "--cleanup", "--trailer", "--pathspec-from-file"}
+SKIPPED_BY_ENV = {"commit", "merge"}
+
+
+def readable(raw: str) -> str:
+    """The command with heredoc bodies removed, the home folder spelled out, and each variable set once to plain text
+    replaced by it, so that `D=~/.claude; cd $D` can be followed."""
+    text = HOME_WORD.sub(HOME, HEREDOC_BODY.sub(r"\1<<HEREDOC\3", raw))
+    found = [(m[0], m[1] or m[2] or m[3]) for m in ASSIGNMENT.findall(text)]
+    for name, value in found:
+        if [n for n, _ in found].count(name) == 1:
+            text = re.sub(rf"\$(?:{name}\b|\{{{name}\}})", lambda _, v=value: v, text)
+    return text
+
+
+def in_gate(path: Path, tree: bool) -> bool:
+    """Whether `path` (wildcards allowed) is in a protected folder; with `tree` also when it holds one, as `rm -r` needs."""
+    try:
+        parts = Path(os.path.realpath(path)).relative_to(LIVE).parts
+    except ValueError:
+        return tree and LIVE.is_relative_to(path)
+    return any(all(fnmatch(name, part.lower()) for name, part in zip(folder, parts)) and (tree or len(parts) >= len(folder))
+               for folder in PROTECTED)
+
+
+def checkout_of(where: Path) -> Path:
+    return next((p for p in (where, *where.parents) if p == LIVE or (p / ".git").exists()), where)
+
+
+def git_written(args: list[str], here: Path | None, shell: str) -> list[tuple[str, Path | None, bool]]:
+    rest, where = git_args(args, here, shell)
+    if not rest or rest[0] not in GIT_TREE_WRITES:
+        return []
+    sub, opts = rest[0], rest[1:]
+    if (sub == "apply" and {"--check", "--stat", "--numstat", "--summary"} & set(opts)) or \
+       (sub == "reset" and not {"--hard", "--merge", "--keep"} & set(opts)) or \
+       (sub == "clean" and any(re.fullmatch(r"-\w*n\w*|--dry-run", o) for o in opts)):
+        return []                        # these only report, or only touch the index
+    paths = opts[opts.index("--") + 1:] if "--" in opts else [o for o in opts if not o.startswith("-")]
+    if "--" not in opts and sub not in ("restore", "rm", "mv") and not (
+            sub == "checkout" and where and all((where / p).exists() for p in paths)):
+        paths = []                       # branch names, not files: the whole checkout changes
+    return [(p, where, True) for p in paths] or [(str(checkout_of(where)) if where else "-", where, True)]
+
+
+def powershell_written(word: str, args: list[str]) -> list[str]:
+    named, free, i = {}, [], 0
+    while i < len(args):
+        name, colon, value = args[i].partition(":")
+        if not name.startswith("-"):
+            free.append(args[i])
+        elif name.lower() not in PS_SWITCHES:
+            if not colon and i + 1 < len(args):
+                i, value = i + 1, args[i + 1]
+            named[name.lower()] = value
+        i += 1
+    source = next((named[p] for p in PS_PATHS if p in named), None) or (free.pop(0) if free else "")
+    if word in COPIERS:
+        into = next((v for k, v in named.items() if len(k) > 2 and "-destination".startswith(k)), None) or "".join(free[:1])
+        arrival = f"{into}/{re.split(r'[\\/]', source)[-1]}"
+        return [into, arrival, *(source.split(",") if word in MOVERS else [])] if into else []
+    return [p for text in [source, *(free if word in DELETERS else [])] for p in text.split(",")]
+
+
+def written(seg: list[str], here: Path | None, shell: str) -> list[tuple[str, Path | None, bool]]:
+    """(path, directory it is relative to, whether the tree below it goes too) for each path this command writes."""
+    word, args = re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe"), seg[1:]
+    if seg[0] == WRITE:
+        return [(args[0], here, False)]
+    if word == "git":
+        return git_written(args, here, shell)
+    if word == "patch":
+        return [] if any(re.match(r"-o|--output|--dry-run", a) for a in args) else [(".", here, True)]
+    if shell == "powershell" and word in WRITERS | COPIERS:
+        return [(p, here, word in DELETERS | MOVERS) for p in powershell_written(word, args) if p]
+    if word in WRITERS:
+        return [(a, here, word in DELETERS) for a in args if not a.startswith("-")]
+    if word in COPIERS:
+        into = next((a.split("=", 1)[1] if "=" in a else b for a, b in zip(args, [*args[1:], ""])
+                     if a == "-t" or a.startswith("--target-directory")), None)
+        pos = [a for a in args if not a.startswith("-") and a != into]
+        if into is None and len(pos) > 1:
+            into = pos.pop()
+        if into is None:
+            return []
+        arrivals = [(f"{into}/{re.split(r'[\\/]', a.rstrip('/'))[-1]}", here, True) for a in pos]
+        return [(into, here, False), *arrivals, *((a, here, True) for a in pos if word in MOVERS)]
+    if word in ("sed", "perl", "ruby") and any(re.match(r"-[a-zA-Z]*i|--in-place", a) for a in args):
+        scripted = any(re.match(r"-\w*[ef]$|--(expression|file)", a) for a in args)
+        pos = take_options(args, {"-e", "-f", "--expression", "--file"} if word == "sed" else {"-e"})
+        return [(a, here, False) for a in (pos if scripted else pos[1:])]
+    if word == "find":
+        runs = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-exec", "-execdir")), "")
+        if "-delete" in args or runs in WRITERS | MOVERS or (runs == "sed" and "-i" in args):
+            return [(a, here, True) for a in takewhile(lambda a: not a.startswith("-"), args)]
+    return []
+
+
+def code_writes_gate(code: str) -> bool:
+    """A file call in inline code whose path is a literal in a protected folder."""
+    for m in STRING.finditer(code):
+        path = m.group(2).replace("\\\\", "\\")
+        if re.match(r"[A-Za-z]:[\\/]", path) and in_gate(Path(path), False) and \
+           (CODE_WRITES_AFTER.match(code, m.end()) or CODE_WRITES_BEFORE.search(code[:m.start()])):
+            return True
+    return False
+
+
+def writes_gate(event: dict) -> bool:
+    """A shell command that writes to a protected folder of the live harness. What cannot be told is noted and allowed: the
+    rule is against an accident, and a reviewer must be able to run and read the gate."""
+    raw = (event.get("tool_input") or {}).get("command") or ""
+    shell = "powershell" if event.get("tool_name") == "PowerShell" else "bash"
+    text = readable(raw)
+    named = bool(PROTECTED_TEXT.search(text))
+    code = [m.group(4) for m in HEREDOC_BODY.finditer(raw) if INTERPRETER.search(m.group(1))]
+    if shell == "powershell":
+        code.append(text)
+    try:
+        for seg, here, sh, assigned in command_segments(text, event.get("cwd") or os.getcwd(), shell):
+            if INTERPRETER.match(re.split(r"[\\/]", seg[0])[-1]):
+                code += [b for a, b in zip(seg, seg[1:]) if a in ("-c", "-e")]
+            for target, base, tree in written(seg, here, sh):
+                try:
+                    if PIPED in target:
+                        raise Unresolvable("the paths come from a pipe")
+                    paths = [resolve_dir(base, t, sh) for t in substitute(target, assigned)]
+                except Unresolvable as e:
+                    in_live = base is not None and checkout_of(base) == LIVE
+                    if PIPED in target and any(in_live or m.group(1) for m in PIPED_FROM.finditer(text)):
+                        return True        # `grep -l x <gate>/* | xargs sed -i ...`
+                    if named:
+                        log_note(f"gate check: `{target.replace(PIPED, '<pipe>')}` not judged ({e}); allowed: {raw[:300]}")
+                    continue
+                if any(p and in_gate(p, tree) for p in paths):
+                    return True
+    except Exception as e:               # rule boundary: no command text may stop the rules after this one
+        if named and SHELL_WRITE.search(text):
+            return True
+        if named:
+            log_note(f"gate check: command not parsed ({type(e).__name__}: {e}); allowed: {raw[:300]}")
+    return any(code_writes_gate(HOME_WORD.sub(HOME, c)) for c in code)
+
+
+def commit_skips_hooks(args: list[str]) -> bool:
+    """`git commit` arguments that hold -n or --no-verify as an option, not as the value of another one."""
+    i = 0
+    while i < len(args) and args[i] != "--":
+        a = args[i]
+        if a.startswith("--no-veri"):
+            return True
+        if a in COMMIT_VALUE:
+            i += 1
+        elif re.match(r"-[A-Za-z]", a):
+            for k, letter in enumerate(a[1:], start=1):
+                if letter == "n":
+                    return True
+                if letter in "mFcCt":
+                    i += k == len(a) - 1     # `-m x`: the value is the next argument; `-mx`: it is attached
+                    break
+                if letter in "uS":           # an optional value, attached only: `-uno`
+                    break
+        i += 1
+    return False
+
+
+def gate_bypass(event: dict, unquoted: str) -> bool:
+    """A git command that runs without the commit gate: commit -n, SKIP=<hook>, -c core.hooksPath."""
+    raw = (event.get("tool_input") or {}).get("command") or ""
+    skip = False
+    try:
+        for seg, _, _, assigned in command_segments(readable(raw), event.get("cwd") or os.getcwd(),
+                                                    "powershell" if event.get("tool_name") == "PowerShell" else "bash"):
+            if m := re.match(r"\$env:SKIP(=.*)?$", seg[0], re.I):
+                skip = bool((m.group(1) or "".join(seg[1:])).strip("= "))
+            if re.split(r"[\\/]", seg[0])[-1].lower().removesuffix(".exe") != "git":
+                continue
+            rest, _ = git_args(seg[1:], None, "bash")
+            before = seg[1:len(seg) - len(rest)]
+            if any(re.match(r"(--config-env=)?core\.hookspath\b", a, re.I) for a in before):
+                return True
+            if rest and rest[0] in SKIPPED_BY_ENV and (skip or any(assigned.get("SKIP", []))):
+                return True
+            if rest and rest[0] == "commit" and commit_skips_hooks(rest[1:]):
+                return True
+    except Exception as e:               # rule boundary, as above
+        if re.search(r"\bgit\b[^|;&\n]*\bcommit\b", unquoted):
+            log_note(f"commit check: command not parsed ({type(e).__name__}: {e}): {raw[:300]}")
+        return bool(re.search(r"\bgit\b[^|;&\n]*\bcommit\b[^|;&\n#]*\s-a?nm?\b", unquoted))
+    return False
+
+
+GATE_DENIAL = ("Subagents never write contracts/, scripts/, skills/, playbooks/, git-hooks/ or state/loop/ of the live harness "
+               "(~/.claude): work in a worktree and return the change to the parent session. Running and reading are fine.")
+
+
 def check_shell(event: dict) -> dict | None:
     ti = event.get("tool_input") or {}
     # Quoted text (commit messages, echo strings) is data, not flags: match rules against the rest only.
@@ -618,6 +857,10 @@ def check_shell(event: dict) -> dict | None:
     cwd = event.get("cwd") or os.getcwd()
     if re.search(r"\bgit\b[^|;&]*\b(commit|push|merge|rebase)\b[^|;&]*--no-verify", cmd):
         return decide("deny", "--no-verify is never allowed: fix the failing hook instead.")
+    if gate_bypass(event, cmd):
+        return decide("deny", "No commit without its hooks (commit -n, SKIP=, -c core.hooksPath): fix the failing hook instead.")
+    if event.get("agent_id") and writes_gate(event):
+        return decide("deny", GATE_DENIAL)
     if re.search(r"\bgit\b[^|;&]*\bpush\b[^|;&]*(\s--force(?!-with-lease)\b|\s-f\b)[^|;&]*\b(main|master)\b", cmd) or \
        re.search(r"\bgit\b[^|;&]*\bpush\b[^|;&]*\+(main|master)\b", cmd):
         return decide("deny", "Never force-push main/master.")
@@ -664,10 +907,32 @@ def check(event: dict) -> dict | None:
         if GOVERNANCE.search(path):
             return decide("deny", "Subagents never edit governance (CLAUDE.md, memory, settings, agents, hooks, rules): "
                                   "return the proposed change to the parent session.")
+        target = path or (event.get("tool_input") or {}).get("notebook_path") or ""
+        if target and in_gate(Path(event.get("cwd") or os.getcwd()) / target, False):
+            return decide("deny", GATE_DENIAL)
     return None
 
 
+def dispatch() -> int:
+    """`--dispatch`: may this Agent, SendMessage or Workflow call go (docs/work/enforced-loop)? Any failure is a refusal. The
+    loop modules load only here, so a broken one cannot take the shell and edit rules down with it."""
+    try:
+        import loop_dispatch
+        try:
+            event = json.loads(sys.stdin.buffer.read())      # bytes: the event is UTF-8, sys.stdin may not be
+        except ValueError:
+            event = None
+        reason = loop_dispatch.dispatch_problem(event if isinstance(event, dict) else {})
+    except (Exception, SystemExit) as e:                     # boundary: a crash or a quiet exit would be an allow
+        reason = f"refused: the dispatch check could not run ({type(e).__name__}: {e}). Next: mend scripts/loop_dispatch.py."
+    if reason:
+        print(json.dumps(decide("deny", reason)))
+    return 0
+
+
 def main() -> int:
+    if "--dispatch" in sys.argv[1:]:
+        return dispatch()
     try:
         event = json.load(sys.stdin)
     except json.JSONDecodeError:
