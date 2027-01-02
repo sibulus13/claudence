@@ -1,4 +1,4 @@
-"""Named headed Claude sessions in the WezTerm tab "agents" (work item agent-session).
+"""Named headed Claude sessions in one WezTerm tab (work item agent-session).
 
 Every test drives scripts/agent_session.py through a fake `wezterm`: no test touches the live terminal
 (rules/shell.md, "live workspaces").
@@ -59,11 +59,11 @@ def reg(tmp_path):
 
 
 def up(wez, reg, name="side-topic", **kw):
-    return s.up(name, kw.pop("cwd", "D:/repo"), run=wez, registry=reg, here=kw.pop("here", 2), **kw)
+    return s.up(name, kw.pop("cwd", str(Path.cwd())), run=wez, registry=reg, here=kw.pop("here", 2), **kw)
 
 
 def test_ac1_no_agents_tab_makes_one_in_the_callers_window(reg):
-    """agent-session/AC-1: without a tab titled agents, a new tab is spawned and titled."""
+    """agent-session/AC-1: without the sessions tab, a new tab is spawned and titled."""
     wez = FakeWez([pane(1, 0, "Nexus", window_id=0), pane(2, 0, "Nexus", window_id=3)])
     pane_id = up(wez, reg, here=2)
     assert wez.verbs() == ["list", "spawn", "set-tab-title"]
@@ -94,12 +94,12 @@ def test_ac2_the_session_is_named_and_remote_control_is_on_by_default(reg, tmp_p
     brief = tmp_path / "brief.md"
     brief.write_text("carry on", encoding="utf-8")
     wez = FakeWez([pane(5, 7, s.TAB)])
-    up(wez, reg, name="grid-work", brief=str(brief), cwd="C:/Users/x/.claude")
+    up(wez, reg, name="grid-work", brief=str(brief), cwd=str(tmp_path))
     argv = wez.calls[1]
     cmd = argv[argv.index("--") + 1:]
     assert cmd[0] == "claude" and cmd[cmd.index("-n") + 1] == "grid-work"
     assert cmd[cmd.index("--remote-control") + 1] == "grid-work"
-    assert argv[argv.index("--cwd") + 1] == "C:/Users/x/.claude"
+    assert argv[argv.index("--cwd") + 1] == str(tmp_path)
     assert brief.resolve().as_posix() in cmd[-1]
 
 
@@ -202,3 +202,58 @@ def test_ac4_the_start_message_is_plain_ascii(reg, capsys, monkeypatch):
     assert s.main(["up", "ok-name"]) == 0
     out = capsys.readouterr().out
     assert "pane 5" in out and out.isascii()
+
+
+def test_ac2_the_command_line_turns_remote_control_on_unless_told_not_to(monkeypatch):
+    """agent-session/AC-2: the default is pinned where real runs enter, not only in up()."""
+    seen = []
+    monkeypatch.setattr(s, "up", lambda name, cwd, brief, rc, **k: seen.append(rc) or 5)
+    assert s.main(["up", "one"]) == 0 and s.main(["up", "two", "--no-rc"]) == 0
+    assert seen == [True, False]
+
+
+def test_ac2_a_folder_that_is_not_there_is_refused_before_any_call(reg):
+    """agent-session/AC-2: a missing folder would start the session somewhere else, without its rules."""
+    wez = FakeWez([pane(5, 7, s.TAB)])
+    with pytest.raises(s.SessionError, match="folder"):
+        up(wez, reg, cwd="Z:/no/such/folder")
+    assert wez.calls == []
+
+
+def test_ac4_a_short_pane_is_not_split_downward(reg):
+    """agent-session/AC-4: the row limit binds on a tall narrow pane."""
+    wez = FakeWez([pane(5, 7, s.TAB, cols=40, rows=28)])
+    with pytest.raises(s.SessionError, match="full"):
+        up(wez, reg)
+
+
+def test_ac4_a_missing_wezterm_is_a_named_failure(reg):
+    """agent-session/AC-4: wezterm not on PATH is reported, not a traceback."""
+    def absent(argv, **kwargs):
+        raise FileNotFoundError("wezterm")
+    with pytest.raises(s.SessionError, match="could not start"):
+        up(absent, reg)
+
+
+def test_ac4_a_failure_after_the_pane_opened_names_the_pane(reg):
+    """agent-session/AC-4: a session that runs unrecorded is named, so it can be closed by hand."""
+    wez = FakeWez([pane(1, 0, "Nexus")], fail="set-tab-title")
+    with pytest.raises(s.SessionError, match="pane 90"):
+        up(wez, reg)
+
+
+@pytest.mark.parametrize("text", ["{bad", "", "[]", '{"a": 5}', '{"a": {}}'])
+def test_ac4_an_unreadable_registry_is_a_named_failure_before_any_pane_opens(reg, text):
+    """agent-session/AC-4: a corrupt state file says so and opens nothing."""
+    reg.write_text(text, encoding="utf-8")
+    wez = FakeWez([pane(5, 7, s.TAB)])
+    with pytest.raises(s.SessionError, match="registry"):
+        up(wez, reg)
+    assert "split-pane" not in wez.verbs()
+
+
+def test_ac4_help_is_printable_on_a_cp1252_console():
+    """agent-session/AC-4: --help crashed on the emoji in the description (review 2027-01-02)."""
+    done = subprocess.run([sys.executable, str(Path(s.__file__)), "--help"], capture_output=True, timeout=30,
+                          env={**__import__("os").environ, "PYTHONIOENCODING": "cp1252"})
+    assert done.returncode == 0, done.stderr

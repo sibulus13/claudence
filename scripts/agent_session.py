@@ -42,12 +42,26 @@ def wez(args, run):
     return done.stdout
 
 
+def pane_number(out):
+    if not out.strip().isdigit():
+        raise SessionError(f"wezterm gave no pane id ({out.strip()!r}): look for a stray pane and close it by hand")
+    return int(out)
+
+
 def live_panes(run):
     return json.loads(wez(["list", "--format", "json"], run))
 
 
 def load(registry):
-    return json.loads(registry.read_text(encoding="utf-8")) if registry.exists() else {}
+    if not registry.exists():
+        return {}
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+        if not (isinstance(data, dict) and all(isinstance(r["pane_id"], int) for r in data.values())):
+            raise ValueError("not a map of name to record")
+    except (ValueError, KeyError, TypeError) as err:
+        raise SessionError(f"registry {registry} is unreadable ({err}): delete it, then close stray panes by hand")
+    return data
 
 
 def save(registry, data):
@@ -77,6 +91,8 @@ def up(name, cwd, brief=None, rc=True, run=subprocess.run, registry=None, here=N
         if not Path(brief).is_file():
             raise SessionError(f"brief {brief} not found")
         brief = Path(brief).resolve().as_posix()
+    if not Path(cwd).is_dir():
+        raise SessionError(f"folder {cwd} not found")
     panes, records = live_panes(run), load(registry)
     if name in records and live(records[name], panes):
         raise SessionError(f"session {name} is already running in pane {records[name]['pane_id']}")
@@ -89,12 +105,15 @@ def up(name, cwd, brief=None, rc=True, run=subprocess.run, registry=None, here=N
         if (cols // 2 < MIN_COLS) if right else (rows // 2 < MIN_ROWS):
             raise SessionError(f"the {TAB} tab is full: its largest pane is {cols}x{rows}; stop a session first")
         side = "--right" if right else "--bottom"
-        pane_id = int(wez(["split-pane", "--pane-id", str(target["pane_id"]), side, *command], run))
+        pane_id = pane_number(wez(["split-pane", "--pane-id", str(target["pane_id"]), side, *command], run))
     else:
         window = next((p["window_id"] for p in panes if p["pane_id"] == here), None)
         where = ["--window-id", str(window)] if window is not None else []
-        pane_id = int(wez(["spawn", *where, *command], run))
-        wez(["set-tab-title", "--pane-id", str(pane_id), TAB], run)
+        pane_id = pane_number(wez(["spawn", *where, *command], run))
+        try:
+            wez(["set-tab-title", "--pane-id", str(pane_id), TAB], run)
+        except SessionError as err:
+            raise SessionError(f"{err}; the session runs unrecorded in pane {pane_id}: close it by hand") from None
     records = {n: r for n, r in records.items() if live(r, panes)}
     records[name] = {"pane_id": pane_id, "cwd": cwd, "started": datetime.now().isoformat(timespec="seconds")}
     save(registry, records)
@@ -119,7 +138,9 @@ def status(run=subprocess.run, registry=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    for stream in (sys.stdout, sys.stderr):  # a cp1252 console cannot print every folder name or the tab title
+        stream.reconfigure(errors="replace")
+    parser = argparse.ArgumentParser(description="Start, list and stop named headed Claude sessions.")
     sub = parser.add_subparsers(dest="verb", required=True)
     start = sub.add_parser("up")
     start.add_argument("name")

@@ -7,7 +7,8 @@ version: 1.0.0
 # /agent-session up <name> | down <name> | status
 
 One script does the work: `~/.claude/scripts/agent_session.py` (work item `~/.claude/docs/work/agent-session/README.md`).
-Do not call `wezterm cli` by hand for this.
+Do not call `wezterm cli` by hand for this. Run the commands below with the Bash tool (PowerShell does not
+expand the path), one at a time: two starts in parallel can lose a record.
 
 ## When
 - The conversation leaves the main thread's topic and the side topic deserves its own context.
@@ -25,16 +26,17 @@ Not for work with a clear spec and no owner conversation: that is a subagent (`p
 3. Run it from this session's own folder, so the new session gets the same rules and memory (a fleet session
    stays a fleet session). Pass `--cwd <dir>` only when the owner names another folder; files elsewhere are
    named in the brief by absolute path.
-   `python ~/.claude/scripts/agent_session.py up <name> --brief <file>`
+   `python "$HOME/.claude/scripts/agent_session.py" up <name> --brief <file>`
    (`--no-rc` leaves Remote Control off.)
 4. Report the pane id the script prints. A refusal (exit 1) is reported with its text, not retried another way.
+   If the text names a pane that runs unrecorded, tell the owner: only he closes it.
 
 The script finds the tab titled `🤖 io` in the terminal; with none it opens one in the caller's window, otherwise it
 splits that tab's largest pane along its longer side. A name that is already running is refused.
 
 ## Stop and list
-- `python ~/.claude/scripts/agent_session.py status` lists live sessions (name, pane, folder, start time).
-- `python ~/.claude/scripts/agent_session.py down <name>` closes that session's pane. The transcript stays, so
+- `python "$HOME/.claude/scripts/agent_session.py" status` lists live sessions (name, pane, folder, start time).
+- `python "$HOME/.claude/scripts/agent_session.py" down <name>` closes that session's pane. The transcript stays, so
   `claude --resume` finds it by name. Stop only sessions the owner asked to stop or this session started.
 
 ## Limits
