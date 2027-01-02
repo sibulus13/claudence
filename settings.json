@@ -63,8 +63,8 @@
           },
           {
             "type": "command",
-            "timeout": 10,
-            "command": "powershell.exe -NoProfile -File $USERPROFILE/.claude/telemetry/notify-attention.ps1 -Reason clear -Silent"
+            "command": "powershell.exe -NoProfile -File $USERPROFILE/.claude/telemetry/notify-attention.ps1 -Reason clear -Silent",
+            "timeout": 10
           }
         ]
       }
@@ -166,32 +166,10 @@
     "notion@claude-plugins-official": true,
     "stripe@claude-plugins-official": true,
     "sentry@claude-plugins-official": true,
-    "discord@claude-plugins-official": true,
-    "caveman@caveman": true,
-    "ponytail@ponytail": true,
-    "i-have-adhd@i-have-adhd": true
+    "discord@claude-plugins-official": true
   },
-  "extraKnownMarketplaces": {
-    "caveman": {
-      "source": {
-        "source": "github",
-        "repo": "JuliusBrussee/caveman"
-      }
-    },
-    "ponytail": {
-      "source": {
-        "source": "github",
-        "repo": "DietrichGebert/ponytail"
-      }
-    },
-    "i-have-adhd": {
-      "source": {
-        "source": "github",
-        "repo": "ayghri/i-have-adhd"
-      }
-    }
-  },
-  "outputStyle": "terse-ledger",
+  "extraKnownMarketplaces": {},
+  "outputStyle": "owner-brief",
   "feedbackDrafts": "notify",
   "effortLevel": "high",
   "modelSettings": {
