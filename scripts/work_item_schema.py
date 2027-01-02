@@ -1,7 +1,8 @@
 """Work-item frontmatter validation: contracts/work-item.v2.json (JSON Schema 2020-12) checked with jsonschema.
 
 The schema is the single source of truth for the frontmatter rules. Each failing keyword is mapped to a checker rule
-id by the `x-ck` annotation of the sub-schema that failed ({keyword: CK id, '*': default}).
+id by the `x-ck` annotation of the sub-schema that failed ({keyword: CK id, '*': default}). No schema lists the statuses:
+`with_states` fills them from contracts/work-item.lifecycle.v1.json, through loop.py (work item enforced-loop).
 
 Standard v3 (work item spec-standard-v3): `read_v3` is the ONE reader of a `standard: 3` frontmatter, used by spec_check,
 spec_gate and review_record. It loads contracts/work-item.v3.json lazily (the first v3 item in the process), so a v2 item
@@ -12,6 +13,7 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,8 +21,21 @@ import yaml
 from jsonschema import Draft202012Validator, SchemaError, ValidationError
 from jsonschema import validate as validate_shape
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import loop  # noqa: E402
+from loop import ContractError  # noqa: E402 - the callers' name for it stays work_item_schema.ContractError
+
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "contracts" / "work-item.v2.json"
-VALIDATOR = Draft202012Validator(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
+STATES = loop.load_config().states
+
+
+def with_states(frontmatter_schema: dict) -> dict:
+    """A frontmatter schema whose `status` accepts exactly the lifecycle states."""
+    properties = frontmatter_schema["properties"]
+    return {**frontmatter_schema, "properties": {**properties, "status": {**properties["status"], "enum": STATES}}}
+
+
+VALIDATOR = Draft202012Validator(with_states(json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))))
 FALLBACK_RULE = "CK-1"
 
 
@@ -69,16 +84,10 @@ _CONTRACT_SHAPE = {
                                  for k in ("flag", "dimension", "level")}},
         "flag_to_dimensions": {"type": "object", "additionalProperties": _LIST_OF_STRINGS},
         "t1_l3_dimensions": _LIST_OF_STRINGS,
-        "frontmatter": {"type": "object"},
+        "frontmatter": {"type": "object", "required": ["properties"],
+                        "properties": {"properties": {"type": "object", "required": ["status"]}}},
     },
 }
-
-
-class ContractError(RuntimeError):
-    """The v3 contract is missing, unparseable or invalid. The message is `contract <path> <reason>`."""
-
-    def __init__(self, path: Path, reason: str) -> None:
-        super().__init__(f"contract {path.as_posix()} {reason}")
 
 
 class V3Refusal(ValueError):
@@ -111,6 +120,8 @@ class V3Frontmatter:
     owner: str
     tier: str | None
     risk: list[str]
+    size: dict | None      # the counts, enforced-loop C2; None when the item states none
+    surfaces: list[str]
 
 
 _contracts: dict[tuple, Contract] = {}
@@ -147,7 +158,7 @@ def load_contract() -> Contract:
         raise ContractError(path, f"is invalid: {e.message[:200]}") from e
     contract = Contract(tuple(flags), tuple(dims), tuple(defs["level"]["enum"]),
                         {k: tuple(v) for k, v in raw["flag_to_dimensions"].items()}, tuple(raw["t1_l3_dimensions"]),
-                        Draft202012Validator({**raw["frontmatter"], "$defs": defs}))
+                        Draft202012Validator({**with_states(raw["frontmatter"]), "$defs": defs}))
     _contracts.clear()
     _contracts[key] = contract
     return contract
@@ -196,4 +207,5 @@ def read_v3(text: str) -> V3Frontmatter | None:
     if found:
         raise V3Refusal(found)
     return V3Frontmatter(str(fm["id"]), fm["type"], fm["standard"], fm["status"], fm["touches"], fm["layers"],
-                         fm["created"], fm["owner"], fm.get("tier"), list(fm["risk"]))
+                         fm["created"], fm["owner"], fm.get("tier"), list(fm["risk"]), fm.get("size"),
+                         list(fm.get("surfaces", [])))

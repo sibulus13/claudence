@@ -475,3 +475,22 @@ answer wins, and track F folds it into the contract before the freeze. Written b
 ## Probe
 
 [What was checked for this draft](evidence/probe.md), with the research report it starts from.
+
+## Build amendments
+
+Rows of track F. "C1" to "C9" are sections of [contracts.md](contracts.md); tests are in `tests/test_loop.py` unless named.
+
+| Stage | Change or discovery | Why (what exposed it) | Test |
+|---|---|---|---|
+| implement | C1, C5, C6: `research` refuses the three personas (`exceptAgents`), `none` is refused for any agent whose body names an item, a `SendMessage` is judged by its receiver's launch record and needs no tag, and a dispatch log is defined | review answer B1 | AC-8, AC-10 (track B) |
+| implement | C4: an approval's question holds the item id and 8 characters of the hash and precedes the owner's message; new key `message_id`, used once; `words_checked` is always true; `telefi` is not a channel yet; `--session` must be the running one | review answer B2 | `test_a_record_may_not_borrow_or_weaken_the_keys_of_its_kind`; AC-7 (track A) |
+| implement | C3, C4, C6, C7: `round.json` stores `commit`; `write` files at the open round's hash; `draft` to `reviewed` compares with the round; a failed launch returns its claim; `--void-round` files a record of the new kind `round-void` (my choice: verdict `block`, so nothing reads it as a pass) | review answer B3 names the record, not its shape | `test_the_record_fixtures_against_the_record_schema`; AC-9 (track B) |
+| implement | C1, C3: lens key `uncounted` gives `holistic` to an item with no counts; the stale-draft route is written down | review answer B4 | `test_the_lenses_a_size_needs`; AC-13 (track A) |
+| implement | C1, C4: `review.result` allows one result review of a research or experiment item at `building`, sent with mode `code-review`; a design record stores `item_status`, which the caps count by | review answer B5; the record held nothing that says when it was filed | `test_ac2_any_other_fault_is_refused_by_its_key_and_never_read_as_a_default`; AC-6 (track A) |
+| implement | C1: until track A, both direct pairs stay in `edges` and `directEdges` is empty | review answer B6 | `test_ac2_todays_gate_allows_exactly_the_moves_it_allowed_before` |
+| implement | C1: the four moves into or out of `reviewed` also wait for track A; the target file is `lifecycle-valid.json` | today's gate lets any edge but a lock or ship pass without a record, so `draft` to `reviewed` would have been open and unchecked | `test_ac2_todays_gate_allows_exactly_the_moves_it_allowed_before` |
+| implement | C1: size S locks without an approval record | owner answer 2 | none: `steps.S.approval` was already false; AC-5 (track A) |
+| implement | C9: the dispatch fixture holds invented bodies and paths and none of `cwd`, `session_id`, `transcript_path`; the event fixtures stay with track B, which captures them | To consider N2 | `test_the_dispatch_fixture_carries_no_private_field_and_only_tags_that_parse` |
+| implement | Discovery: the half of AC-1 that refuses a declared tier below the counts cannot be built in track F. The one tier rule is `spec_v3.computed_tier`, in a file track A owns. Its test exists as a strict xfail; track A feeds the counts in and removes the mark | the Tracks table against AC-1 | `test_ac1_a_declared_tier_below_the_counts_is_refused` |
+| implement | Discovery: the record kinds stay listed in `review-record.v1.json` alone; the lifecycle file has no kind list to take them from. The three impacts and results are spelled there and in `loop.py`, pinned together. The old test that pinned three kinds now pins five | AC-2 names the two front matter schemas only; the full suite failed on the old pin | `test_ac13_the_kinds_come_from_the_contract_too` in `tests/test_review_records.py`, `test_the_triage_words_of_a_record_are_the_words_of_the_rules` |
+| implement | Discovery: AC-4 to AC-15 are cited by strict xfail placeholders, so CK-20 does not prove them. Each fails the suite once the thing it names exists | CK-20 reads the citation, not the test | none: no behaviour changed |

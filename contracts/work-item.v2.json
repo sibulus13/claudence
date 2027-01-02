@@ -13,7 +13,7 @@
       "x-ck": {"*": "CK-2"}
     },
     "status": {
-      "enum": ["draft", "spec-locked", "building", "shipped", "killed", "promoted"],
+      "$comment": "the enum is filled from `states` in work-item.lifecycle.v1.json by scripts/work_item_schema.py",
       "x-ck": {"*": "CK-2"}
     },
     "touches": {"type": "array", "items": {"type": "string"}, "x-ck": {"*": "CK-1"}},

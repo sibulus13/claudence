@@ -1,0 +1,7 @@
+session-handoff-brief: 1 happy path(s), 1 component(s), service contract no, 4 criteria, flags none, surfaces none
+  size S, tier T1 (declared T1), lenses holistic
+context-lifecycle: 2 happy path(s), 2 component(s), service contract no, 5 criteria, flags none, surfaces scheduled-job
+  size M, tier T2 (declared T1), lenses adversarial, scalability
+enforced-loop: 2 happy path(s), 4 component(s), service contract yes, 15 criteria, flags contract, enforcement, concurrency, removal, surfaces none
+  size L, tier T2 (declared T2), lenses adversarial, security
+triage: likely yes, impact severe, widespread no -> blocks

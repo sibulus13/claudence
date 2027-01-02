@@ -1356,9 +1356,9 @@ def test_ac13_a_verdict_removed_from_the_contract_is_rejected_by_both(repo2: Pat
 
 
 def test_ac13_the_kinds_come_from_the_contract_too(repo2: Path, tmp_path: Path, capsys) -> None:
-    # review-records/AC-13
+    # review-records/AC-13; the last two kinds are additive (enforced-loop, contracts C4)
     c = json.loads(CONTRACT.read_text(encoding="utf-8"))
-    assert c["properties"]["kind"]["enum"] == ["design", "code", "verify"]
+    assert c["properties"]["kind"]["enum"] == ["design", "code", "verify", "spec-approval", "round-void"]
     assert c["properties"]["verdict"]["enum"] == ["pass", "fix-first", "block"]
     assert c["$schema"] == "https://json-schema.org/draft/2020-12/schema"
 

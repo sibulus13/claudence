@@ -1,0 +1,15 @@
+{
+  "$comment": "Fault: no `loop` block.",
+  "version": 1,
+  "initial": "draft",
+  "states": ["draft", "reviewed", "spec-locked", "building", "shipped", "killed", "promoted"],
+  "edges": [
+    ["draft", "reviewed"], ["reviewed", "spec-locked"], ["spec-locked", "reviewed"],
+    ["spec-locked", "building"], ["building", "shipped"],
+    ["draft", "killed"], ["reviewed", "killed"], ["spec-locked", "killed"], ["building", "killed"], ["shipped", "killed"]
+  ],
+  "directEdges": [["draft", "spec-locked"], ["spec-locked", "draft"]],
+  "typeEdges": {
+    "experiment": [["draft", "promoted"], ["spec-locked", "promoted"], ["building", "promoted"], ["shipped", "promoted"]]
+  }
+}

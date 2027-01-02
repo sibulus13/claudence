@@ -1,0 +1,60 @@
+{
+  "$comment": "The frozen target of contracts C1, with the switch on. The live file reaches it when track A lands.",
+  "version": 1,
+  "initial": "draft",
+  "states": ["draft", "reviewed", "spec-locked", "building", "shipped", "killed", "promoted"],
+  "edges": [
+    ["draft", "reviewed"], ["reviewed", "spec-locked"], ["spec-locked", "reviewed"],
+    ["spec-locked", "building"], ["building", "shipped"],
+    ["draft", "killed"], ["reviewed", "killed"], ["spec-locked", "killed"], ["building", "killed"], ["shipped", "killed"]
+  ],
+  "directEdges": [["draft", "spec-locked"], ["spec-locked", "draft"]],
+  "typeEdges": {
+    "experiment": [["draft", "promoted"], ["spec-locked", "promoted"], ["building", "promoted"], ["shipped", "promoted"]]
+  },
+  "loop": {
+    "from": "2027-02-01",
+    "size": {
+      "M": {"happy_paths": 2, "components": 2},
+      "L": {"happy_paths": 4, "service_contract": true},
+      "flagRaises": 1,
+      "smallMaxAcs": 5
+    },
+    "tier": {"S": "T1", "M": "T2", "L": "T2"},
+    "steps": {
+      "S": {"research": false, "grill": false, "approval": false},
+      "M": {"research": true, "grill": true, "approval": true},
+      "L": {"research": true, "grill": true, "approval": true}
+    },
+    "review": {
+      "rounds": 1,
+      "result": {"types": ["research", "experiment"], "status": "building", "rounds": 1},
+      "retriesPerLens": 1,
+      "lenses": {
+        "holistic": {"sizes": ["S"], "uncounted": true},
+        "adversarial": {"sizes": ["M", "L"]},
+        "security": {"sizes": ["M", "L"], "anyRisk": true},
+        "ux": {"sizes": ["M", "L"], "surfaces": ["page", "message"]},
+        "scalability": {"sizes": ["M", "L"], "surfaces": ["service", "scheduled-job"]}
+      }
+    },
+    "triage": [
+      {"likely": true, "impact": ["severe"], "result": "blocks"},
+      {"likely": true, "impact": ["high"], "widespread": true, "result": "blocks"},
+      {"likely": true, "result": "amendment"},
+      {"result": "backlog"}
+    ],
+    "dispatch": {
+      "tools": {"Agent": "prompt", "SendMessage": "message", "Workflow": null},
+      "modes": {
+        "design": {"agents": ["edna"], "statuses": ["draft"], "beforeRound": true},
+        "design-review": {"agents": ["reviewer"], "statuses": ["draft"], "lens": true},
+        "build": {"agents": ["bob"], "statuses": ["spec-locked", "building"]},
+        "code-review": {"agents": ["reviewer"], "statuses": ["building", "shipped"]},
+        "decision": {"agents": ["edna"], "statuses": ["building"]},
+        "research": {"agents": ["*"], "exceptAgents": ["edna", "bob", "reviewer"], "statuses": ["*"]},
+        "none": {"agents": ["*"], "item": false}
+      }
+    }
+  }
+}

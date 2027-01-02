@@ -1,8 +1,8 @@
 {
-  "$comment": "Work-item status lifecycle (owner-approved 2026-10-31). The spec gate rejects any status move that is not an edge here. Work item: docs/work/spec-references-envelope.",
+  "$comment": "Work-item status lifecycle (owner-approved 2026-10-31). The spec gate rejects any status move that is not an edge here. Work item: docs/work/spec-references-envelope. The `states` are the ONLY list of them, and `loop` is the one config of the design loop; scripts/loop.py is the parser (work item docs/work/enforced-loop, contracts C1). `loop.from` null: nothing of the loop is enforced.",
   "version": 1,
   "initial": "draft",
-  "states": ["draft", "spec-locked", "building", "shipped", "killed", "promoted"],
+  "states": ["draft", "reviewed", "spec-locked", "building", "shipped", "killed", "promoted"],
   "edges": [
     ["draft", "spec-locked"],
     ["spec-locked", "draft"],
@@ -13,7 +13,53 @@
     ["building", "killed"],
     ["shipped", "killed"]
   ],
+  "directEdges": [],
   "typeEdges": {
     "experiment": [["draft", "promoted"], ["spec-locked", "promoted"], ["building", "promoted"], ["shipped", "promoted"]]
+  },
+  "loop": {
+    "from": null,
+    "size": {
+      "M": {"happy_paths": 2, "components": 2},
+      "L": {"happy_paths": 4, "service_contract": true},
+      "flagRaises": 1,
+      "smallMaxAcs": 5
+    },
+    "tier": {"S": "T1", "M": "T2", "L": "T2"},
+    "steps": {
+      "S": {"research": false, "grill": false, "approval": false},
+      "M": {"research": true, "grill": true, "approval": true},
+      "L": {"research": true, "grill": true, "approval": true}
+    },
+    "review": {
+      "rounds": 1,
+      "result": {"types": ["research", "experiment"], "status": "building", "rounds": 1},
+      "retriesPerLens": 1,
+      "lenses": {
+        "holistic": {"sizes": ["S"], "uncounted": true},
+        "adversarial": {"sizes": ["M", "L"]},
+        "security": {"sizes": ["M", "L"], "anyRisk": true},
+        "ux": {"sizes": ["M", "L"], "surfaces": ["page", "message"]},
+        "scalability": {"sizes": ["M", "L"], "surfaces": ["service", "scheduled-job"]}
+      }
+    },
+    "triage": [
+      {"likely": true, "impact": ["severe"], "result": "blocks"},
+      {"likely": true, "impact": ["high"], "widespread": true, "result": "blocks"},
+      {"likely": true, "result": "amendment"},
+      {"result": "backlog"}
+    ],
+    "dispatch": {
+      "tools": {"Agent": "prompt", "SendMessage": "message", "Workflow": null},
+      "modes": {
+        "design": {"agents": ["edna"], "statuses": ["draft"], "beforeRound": true},
+        "design-review": {"agents": ["reviewer"], "statuses": ["draft"], "lens": true},
+        "build": {"agents": ["bob"], "statuses": ["spec-locked", "building"]},
+        "code-review": {"agents": ["reviewer"], "statuses": ["building", "shipped"]},
+        "decision": {"agents": ["edna"], "statuses": ["building"]},
+        "research": {"agents": ["*"], "exceptAgents": ["edna", "bob", "reviewer"], "statuses": ["*"]},
+        "none": {"agents": ["*"], "item": false}
+      }
+    }
   }
 }

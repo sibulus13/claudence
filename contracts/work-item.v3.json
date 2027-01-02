@@ -9,6 +9,7 @@
                "operability"]
     },
     "level": {"enum": ["L1", "L2", "L3"]},
+    "surface": {"enum": ["page", "message", "service", "scheduled-job"]},
     "none": {"const": "none"}
   },
   "flag_to_dimensions": {
@@ -33,9 +34,21 @@
       "tier": {"enum": ["T1", "T2"], "x-ck": {"*": "CK-1"}},
       "risk": {"type": "array", "items": {"$ref": "#/$defs/flag"}, "uniqueItems": true, "x-ck": {"*": "CK-1"}},
       "status": {
-        "enum": ["draft", "spec-locked", "building", "shipped", "killed", "promoted"],
+        "$comment": "the enum is filled from `states` in work-item.lifecycle.v1.json by scripts/work_item_schema.py",
         "x-ck": {"*": "CK-2"}
       },
+      "size": {
+        "type": "object",
+        "required": ["happy_paths", "components", "service_contract"],
+        "additionalProperties": false,
+        "x-ck": {"*": "CK-1"},
+        "properties": {
+          "happy_paths": {"type": "integer", "minimum": 1},
+          "components": {"type": "integer", "minimum": 1},
+          "service_contract": {"type": "boolean"}
+        }
+      },
+      "surfaces": {"type": "array", "items": {"$ref": "#/$defs/surface"}, "uniqueItems": true, "x-ck": {"*": "CK-1"}},
       "touches": {"type": "array", "items": {"type": "string"}, "x-ck": {"*": "CK-1"}},
       "layers": {
         "type": "object",

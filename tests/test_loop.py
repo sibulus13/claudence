@@ -26,8 +26,6 @@ CONTRACTS = CLAUDE / "contracts"
 LIFECYCLE = CONTRACTS / "work-item.lifecycle.v1.json"
 FIXTURES = CONTRACTS / "fixtures" / "loop"
 
-pytestmark = pytest.mark.xfail(reason="red until track F lands scripts/loop.py and the config", strict=False)
-
 
 def lp():
     return importlib.import_module("loop")

@@ -1,0 +1,54 @@
+{
+  "$comment": "The order of the 2027-01-01 sequence as AC-10 states it. Every body and path is invented (To consider N2). A call is refused as sent, because its first line is no tag; `tagged` is the result with `tag` put first. Every item is `draft`. `agent` is the type launched, or the receiver of the message.",
+  "calls": [
+    {
+      "tool": "Agent",
+      "agent": "reviewer",
+      "tag": "[design-review:adversarial D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Review the draft of item-a.",
+      "tagged": "allow"
+    },
+    {
+      "tool": "SendMessage",
+      "agent": "edna",
+      "tag": "[design D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Fix the findings of item-a.",
+      "tagged": "refuse"
+    },
+    {
+      "tool": "Agent",
+      "agent": "reviewer",
+      "tag": "[design-review:adversarial D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Review item-a again after the fixes.",
+      "tagged": "refuse"
+    },
+    {
+      "tool": "Agent",
+      "agent": "reviewer",
+      "tag": "[design-review:adversarial D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Verify the second fix round of item-a.",
+      "tagged": "refuse"
+    },
+    {
+      "tool": "SendMessage",
+      "agent": "edna",
+      "tag": "[decision D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Settle the open point of item-a.",
+      "tagged": "refuse"
+    },
+    {
+      "tool": "Agent",
+      "agent": "bob",
+      "tag": "[build D:/repo/Lib/example/docs/work/item-a]",
+      "body": "Build item-a.",
+      "tagged": "refuse"
+    },
+    {
+      "tool": "Agent",
+      "agent": "bob",
+      "tag": "[build D:/repo/Lib/example/docs/work/item-b]",
+      "body": "Build item-b.",
+      "tagged": "refuse"
+    }
+  ]
+}
