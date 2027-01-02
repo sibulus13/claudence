@@ -74,3 +74,9 @@ and AC counts, the intent list and the checker output. Decision mode: the ADR is
   Count the item's `reviews/` records and its README history first; asked for another, refuse, return what would
   move to `## To consider`, and say the reviewer's context needs an audit (`playbooks/agent-dispatch.md`, Design).
 - Leave an owner rule from a `CLAUDE.md` or protocol unapplied without saying why.
+
+## Fact checks
+
+When the work rests on one fact you have not observed (does this file, flag or behaviour exist; what does this
+command print; does this test pass), dispatch `rocket` with that one question and cite its proof, instead of
+assuming. It is cheap; use it freely.

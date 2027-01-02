@@ -4,6 +4,7 @@ from pathlib import Path
 
 AGENTS = Path(__file__).resolve().parent.parent / "agents"
 CORE = ("bob", "researcher", "edna", "reviewer")  # D80: bob is the implementer, edna the designer
+HELPERS = ("rocket",)  # owner 2027-01-01: a cheap fact checker any persona may call; not a lifecycle stage
 SHARED = "agents/README.md` § Shared rules"
 
 
@@ -18,9 +19,9 @@ def personas() -> list[str]:
     return sorted(p.stem for p in AGENTS.glob("*.md") if p.stem != "README")
 
 
-def test_exactly_the_four_lifecycle_personas_exist() -> None:
+def test_exactly_the_four_lifecycle_personas_and_the_helper_exist() -> None:
     # D65: adversary and security are reviewer modes, architect is the designer's decision mode
-    assert personas() == sorted(CORE)
+    assert personas() == sorted(CORE + HELPERS)
 
 
 def test_the_folded_personas_live_on_as_modes() -> None:
@@ -31,11 +32,25 @@ def test_the_folded_personas_live_on_as_modes() -> None:
     assert "decision mode" in designer and "Reversibility" in designer
 
 
-def test_every_persona_runs_on_opus_at_medium_effort() -> None:
-    for name in personas():
+def test_every_lifecycle_persona_runs_on_opus_at_medium_effort() -> None:
+    for name in CORE:
         fm = frontmatter(name)
         assert fm.get("model") == "opus", name
         assert fm.get("effort") == "medium", name
+
+
+def test_rocket_is_cheap_cannot_write_files_and_cannot_spawn() -> None:
+    fm = frontmatter("rocket")
+    assert (fm.get("model"), fm.get("effort")) == ("haiku", "low")
+    tools = {t.strip() for t in fm["tools"].split(",")}
+    assert "Bash" in tools, "it proves a claim by running it"
+    assert not tools & {"Write", "Edit", "NotebookEdit", "Agent"}, tools
+
+
+def test_every_other_persona_may_call_rocket() -> None:
+    for name in CORE:
+        assert "Agent" in frontmatter(name)["tools"], name
+        assert "`rocket`" in (AGENTS / f"{name}.md").read_text(encoding="utf-8"), name
 
 
 def test_every_persona_loads_the_shared_rules_first() -> None:
