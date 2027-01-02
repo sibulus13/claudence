@@ -4,7 +4,7 @@ type: feature
 standard: 3
 tier: T1
 risk: []
-status: spec-locked
+status: building
 baseline: {hash: "sha256:c047605c747655a36f1a0521c2cc2bcc4cc8619b06e08fb171dd44bc7bd39c72", date: "2027-01-02"}
 touches: [harness]
 layers: {architecture: none, component: none, functional: none, data: none}
